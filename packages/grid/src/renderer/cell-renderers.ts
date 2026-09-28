@@ -3,13 +3,41 @@ import { line, curveCatmullRom } from "d3-shape";
 import { FacetCellRenderer, FacetHeaderRenderer, ValueCellDataContext } from "./types";
 
 // #region cell-renderer
+/**
+ * DOM-side context passed to various renderers (e.g. `CellRenderer`): where to draw and how to recognise the cell again.
+ */
 export interface RendererContext {
+  /** The cell element to render into. Styles set on it stay until the cell is reused for other content. */
   container: HTMLElement;
+  /** Identity of the cell across render cycles. Cells are pooled and reused while scrolling, so a renderer that keeps per-cell state (e.g. a React root mounted on `container`) should store it under this key. */
   key: string;
 }
 
-// when the renderer takes ownership of the container element (framework like react createRoot rendering)
-// it returns undefined (void) from the renderer
+/**
+ * Draws the content of one data cell. Receives the cell value (already passed through the column's `valueFormatter` when one is set), the data context and the DOM context, and returns what to put in the cell:
+ * - a `string` is set as the cell's HTML, so it may contain markup such as an inline SVG
+ * - an `HTMLElement` or `HTMLElement[]` replaces the cell's children
+ * - `void` (undefined) means the renderer has taken ownership of `ctx.container` and
+ *   rendered into it itself, e.g. through a React root (createRoot)
+ *
+ * The renderer runs for every visible cell whose content changed on each render cycle, so keep it cheap. It also runs once per column off-screen to measure cell height and width.
+ *
+ * @example
+ * ```ts
+ * // fills the cell background proportionally to the column's min/max, then prints the value
+ * const heatRenderer: CellRenderer<number> = (value, dataCtx, ctx) => {
+ *   const range = dataCtx.viewModel.metadata.getValueColumnMeta(dataCtx.colIndex);
+ *   const pct = range ? Math.round(100 * (value - range.min) / (range.max - range.min)) : 0;
+ *   ctx.container.style.background = `linear-gradient(90deg, #cfe8ff ${pct}%, transparent ${pct}%)`;
+ *   return String(value);
+ * };
+ *
+ * const options: GridDataViewModelOptions = {
+ *   vTrackDefs: [{}, { renderer: heatRenderer }],
+ * };
+ * ```
+ * @typeParam T - The type of the value this renderer accepts.
+ */
 export type CellRenderer<T> = (data: T, dataCtx: ValueCellDataContext, ctx: RendererContext) => string | HTMLElement | HTMLElement[] | void;
 // #endregion cell-renderer
 

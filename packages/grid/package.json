@@ -4,7 +4,8 @@
   "license": "MIT",
   "files": [
     "dist",
-    "AGENTS.md"
+    "AGENTS.md",
+    "docs"
   ],
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

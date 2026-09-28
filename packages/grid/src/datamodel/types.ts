@@ -291,10 +291,17 @@ export interface ViewModelDataTransformationConfig {
 }
 
 
+/**
+ * Expansion state of one facet level under dimensional projection. Produced by the pivot datamodel for each level of an axis and handed to facet renderers through `FacetMeta`.
+ */
 export enum ProjectionState {
+  /** Every value at this level is expanded to the level below (`open: "*"`). */
   PROJECTED,
+  /** No value at this level is expanded; the level below is not fetched. */
   NOT_PROJECTED,
+  /** Only the values listed in `FacetMeta.projectedValues` are expanded. */
   SOME_PROJECTED,
+  /** The axis has no projection configured, so every level is shown in full and there is no expand/collapse state. */
   PROJECTION_NOT_CONFIGURED
 }
 
