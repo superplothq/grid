@@ -1,0 +1,56 @@
+---
+title: DataViewModel
+description: The render-ready data structure the grid draws from. Holds column-major data, facet values for both axes, and the rendering configuration for columns and facet levels.
+---
+
+<include cwd>../grid/docs/reference/viewmodel.md</include>
+
+## API Reference
+
+### GridDataViewModel
+
+<auto-type-table path="packages/grid/src/renderer/grid-data-viewmodel.ts" name="GridDataViewModel" />
+
+### GridDataViewModelOptions
+
+<auto-type-table path="packages/grid/src/renderer/types.ts" name="GridDataViewModelOptions" />
+
+### VTrackDef
+
+<auto-type-table path="packages/grid/src/renderer/types.ts" name="VTrackDef" />
+
+### FacetDef
+
+<auto-type-table path="packages/grid/src/renderer/types.ts" name="FacetDef" />
+
+### FacetMeta
+
+<auto-type-table path="packages/grid/src/renderer/types.ts" name="FacetMeta" />
+
+### ColAutoSizeConfig
+
+<auto-type-table path="packages/grid/src/renderer/types.ts" name="ColAutoSizeConfig" />
+
+### PivotDataViewModel
+
+Extends [GridDataViewModel](#griddataviewmodel).
+
+<auto-type-table path="packages/grid/src/renderer/pivot-data-viewmodel.ts" type="Omit<PivotDataViewModel, keyof GridDataViewModel> & Pick<PivotDataViewModel, 'numRowFacetLevels' | 'rowFacets' | 'getSlice'>" origname="PivotDataViewModel" />
+
+### PivotDataViewModelParams
+
+<auto-type-table path="packages/grid/src/renderer/pivot-data-viewmodel.ts" name="PivotDataViewModelParams" />
+
+### FlattenedDataViewModel
+
+Extends [GridDataViewModel](#griddataviewmodel).
+
+<auto-type-table path="packages/grid/src/renderer/flattened-data-viewmodel.ts" type="Omit<FlattenedDataViewModel, keyof GridDataViewModel> & Pick<FlattenedDataViewModel, 'numRowFacetLevels' | 'rowFacets' | 'getSlice'>" origname="FlattenedDataViewModel" />
+
+### FlattenedDataViewModelParams
+
+<auto-type-table path="packages/grid/src/renderer/flattened-data-viewmodel.ts" name="FlattenedDataViewModelParams" />
+
+### FlatRowMeta
+
+<auto-type-table path="packages/grid/src/renderer/types.ts" name="FlatRowMeta" />

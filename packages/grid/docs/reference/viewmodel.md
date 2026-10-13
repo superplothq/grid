@@ -2,6 +2,8 @@
 title: DataViewModel 
 ---
 
+## Overview
+
 A DataViewModel is the render-ready structure the grid draws from. It holds the data as column-major arrays, the facet values that become headers on both axes (rows and columns), and the rendering configuration for columns and facet levels. The renderer never touches a datamodel or a datasource. It only asks the viewmodel for the slice of data that is in view.
 
 There are three classes, all exported from `@superplot/grid/renderer`:
@@ -181,6 +183,8 @@ slice.data;           // [[1, 2], [40, 50]]
 ```
 
 When the range is empty, `data` and `columnFacets` are absent from the result.
+
+The declared return type is `BaseSliceResult`. Cast the result to `PivotSliceResult` or `FlatSliceResult` to read `rowFacets` and `rowMeta`.
 
 **It also declares the viewport.** A plain call tracks `viewModel.viewport` and, when the range differs from the previous one, fires `viewportDataChange`. See [Events](#events).
 
