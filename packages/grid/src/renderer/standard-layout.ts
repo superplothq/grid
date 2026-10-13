@@ -492,7 +492,7 @@ export default class StandardLayout extends StandardLayoutBase {
       if (colDef.cellHeight !== undefined) {
         cell.style.height = `${colDef.cellHeight}px`;
       } else {
-        const sampleValue = colDef.sampleData ?? this.data!.getSlice(col, 0, col + 1, 1).data?.[0]?.[0];
+        const sampleValue = colDef.sampleData ?? this.data!.getViewportData(col, 0, col + 1, 1, { peek: true }).data?.[0]?.[0];
         const dataCtx = { viewModel: this.data!, rowIndex: 0, colIndex: col, rawValue: sampleValue };
         let displayValue = sampleValue;
         if (colDef.valueFormatter) {

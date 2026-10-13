@@ -28,7 +28,7 @@ interface ResolvedOptions {
  * Events a consumer can subscribe to with `register`, keyed by event name.
  * `viewportDataChange` fires, debounced, when the range requested through `getViewportData` differs from the previous one,
  * with the new `DataViewport`.
- * Use it for work that should follow the visible range, such as fetching the rows or children that just scrolled into view.
+ * Use it for work that should follow the visible range, such as expanding or decorating the rows that just scrolled into view.
  */
 export interface ViewModelCallbacks {
   viewportDataChange: (viewport: DataViewport) => void;
@@ -97,66 +97,10 @@ export class MetaState {
  * - base data slicing
  * - event registration and firing with debounce
  *
- * ### Dimensions
- *
- * `numRows` / `numCols` are the dimensions of the loaded `data[][]` arrays. Example - 3 rows loaded for the columns `name` and `age`:
- * ```
- * data    = [["Alice", "Bob", "Carol"], [30, 25, 28]]
- * numCols = 2   // data.length
- * numRows = 3   // data[0].length
- * ```
- *
- * ### Pagination
- *
- * `totalRows` is the total number of rows in the source, not just the ones loaded in memory via the viewmodel. With pagination, data is fetched in pages (e.g. 100 rows at a time). `numRows` reflects how many rows are currently loaded, while `totalRows` reflects the full dataset size reported by the server/datamodel.
- * - The renderer uses `totalRows` to compute the scroll height (`totalRows × rowHeight`) so the scrollbar represents the entire dataset.
- * - Viewmodels might check if there are more rows to be fetched and emit appropriate events.
- *
- * `offsetTop` is the number of source rows before the currently loaded block. With pagination, the loaded block may not start at row 0 (e.g. the user scrolled to page 3).
- * - The renderer uses `offsetTop × rowHeight` as top padding so the loaded rows are positioned correctly within the full scroll space.
- * - The viewmodel only holds one contiguous block of rows around the current viewport. The datamodel might keep every fetched page in memory (page 1, page 3 and page 4 loaded; page 2 not loaded), but the viewmodel only contains the pages that are contiguous (page 1 when the viewport is inside page 1; pages 3 and 4 when the viewport is inside those two pages). `offsetTop` is the source row index of the first loaded row.
- *
- * Example - a 1000-row source, 100 rows per page, viewport inside pages 3 and 4:
- * ```
- * columnFacets = [["name", "age"]]   // one header level, one label per column
- * data         = [[...200 names], [...200 ages]]
- * numCols      = 2
- * numRows      = 200    // pages 3 and 4 are loaded
- * offsetTop    = 200    // pages 1 and 2 (source rows 0-199) precede the loaded block
- * totalRows    = 1000   // source size, drives the scrollbar
- * ```
- * `data[col][0]` is source row 200 and `data[col][199]` is source row 399. In general, source row `r` is at `data[col][r - offsetTop]` when `offsetTop <= r < offsetTop + numRows`.
- *
- * Pagination is only supported by `FlattenedDataViewModel`. Pivot tables fetch all data at once, so for `PivotDataViewModel` `totalRows = numRows` and `offsetTop = 0` always.
- *
- * ### Metadata
- *
- * Metadata is data about the data: values such as a column's min/max for heat bars, a per-cell quality flag, or a row's share of its group total. It is up to the consumer to map metadata onto grid coordinates and to decide what to use it for; a cell renderer, for example, can read it to draw rich cells. Each `meta` value is a plain object whose keys are owned by your code.
- *
- * Metadata can target six kinds of cells:
- * - Column-wide: one `meta` shared by every data cell in a column. Read with `getValueColumnMeta(colIndex)`. Example: `{ min, max }` so every cell in the column can scale a bar against the same range.
- * - Row-wide: one `meta` shared by every data cell in a row. Read with `getValueRowMeta(rowIndex)`. Example: `{ isTotal: true }` to style a subtotal row.
- * - Per cell: a `meta` for a single data cell. Read with `getValueCellMeta(colIndex, rowIndex)`. Example: `{ quality: "missing" }`.
- * - Column facet: a `meta` for a column header cell. Read with `getColumnFacetMeta(level, index)`. Example: a projection state for the "Q1" header.
- * - Row facet: a `meta` for a row header cell. Read with `getRowFacetMeta(level, index)`. Example: `{ profitPct: 42 }` for the "Germany" header.
- * - Header: a `meta` for a corner / axis label cell. Read with `getHeaderMeta(axis, level)`. Example: a sort indicator for the "Region" header.
- *
- * Coordinates use the viewmodel's own indexes, so with pagination a row-wide or per-cell entry refers to `data[col][rowIndex]`, not to the source row. Metadata is supplied through the `metadata` field of the viewmodel params; see `ViewModelMetadata` for the structure.
- *
- * ```ts
- * // supply column-wide metadata when creating (or updating) the viewmodel
- * const viewModel = new FlattenedDataViewModel({
- *   data,
- *   columnFacets,
- *   metadata: {
- *     valueColumns: [{ colIndex: 1, meta: { min: 0, max: 100 } }],
- *   },
- * });
- *
- * // a heat bar renderer for column 1 scales each value against that range
- * const range = ctx.viewModel.metadata.getValueColumnMeta(ctx.colIndex);
- * const width = range ? (value - range.min) / (range.max - range.min) : 0;
- * ```
+ * `numRows` / `numCols` are the dimensions of the loaded `data[][]` arrays. `totalRows` and `offsetTop` place the loaded rows inside the full source when a flat table is paginated; for a pivot `totalRows = numRows` and `offsetTop = 0` always. Metadata, data about the data such as a column's min/max, is supplied through the params and read through `viewModel.metadata`.
+ * @see [Data layout](../../docs/reference/viewmodel.md#data-layout)
+ * @see [Pagination](../../docs/reference/viewmodel.md#pagination)
+ * @see [Metadata](../../docs/reference/viewmodel.md#metadata)
  */
 export abstract class GridDataViewModel {
   #numRows!: number;
@@ -555,6 +499,8 @@ export abstract class GridDataViewModel {
 
   /**
    * Returns a slice of data for the given range. Subclasses must implement this and return the data relevant to their row axis. This method is called from `getViewportData`.
+   *
+   * Not meant to be used as a public API. It is kept public only so that tests can call it. Use `getViewportData` instead, with `{ peek: true }` to read a range without changing the viewport.
    * @param x0 - Start column index (inclusive).
    * @param y0 - Start row index (inclusive).
    * @param x1 - End column index (exclusive).
@@ -565,13 +511,35 @@ export abstract class GridDataViewModel {
 
   /**
    * Returns the data slice for the viewport identified by `x0`-`x1` (columns) and `y0`-`y1` (rows). This is the method consumers of the viewmodel should use; the renderer calls it each render cycle. Returns a [`BaseSliceResult`](/docs/api-references/type-references#basesliceresult) for the visible range and fires a debounced `viewportDataChange` callback when the viewport changes.
+   *
+   * The result is cut to the requested range and indexed relative to it, so `data[0][0]` is the cell at `x0`, `y0`. Two things differ from how the viewmodel stores them:
+   * - Facets are transposed. The viewmodel stores `columnFacets[level][colIndex]`; the result has `columnFacets[colIndex][level]`, one array per column holding its value at every level. Row facets come back the same way for a pivot, `rowFacets[rowIndex][level]`. For a flat table `rowFacets` is a plain list with one label per row, and `rowMeta` is unpacked from bytes into `{ depth, isLeaf, isExpanded }` objects.
+   * - `numRows` / `numCols` are the totals of the viewmodel, while `sliceNumRows` / `sliceNumCols` are the size of the result.
+   *
+   * Example - a viewmodel with two header levels, four columns and three rows:
+   * ```
+   * columnFacets = [["Q1", "Q1", "Q2", "Q2"], ["revenue", "cost", "revenue", "cost"]]   // [level][colIndex]
+   * data         = [[10, 20, 30], [1, 2, 3], [40, 50, 60], [4, 5, 6]]                    // [colIndex][rowIndex]
+   *
+   * getViewportData(1, 0, 3, 2)   // columns 1-2, rows 0-1
+   * // {
+   * //   numRows: 3, numCols: 4,
+   * //   sliceNumRows: 2, sliceNumCols: 2,
+   * //   columnFacets: [["Q1", "cost"], ["Q2", "revenue"]],   // [colIndex][level]
+   * //   data: [[1, 2], [40, 50]],
+   * //   rowFacets: ...                                       // per subclass, see above
+   * // }
+   * ```
+   * When the range is empty, `data` and `columnFacets` are absent.
    * @param x0 - Start column index (inclusive).
    * @param y0 - Start row index (inclusive).
    * @param x1 - End column index (exclusive).
    * @param y1 - End row index (exclusive).
-   * @returns The slice result from `getSlice`.
+   * @param options - Pass `{ peek: true }` to read the range without recording it as the viewport and without firing `viewportDataChange`. Use it for any read that is not the drawing of the visible range.
+   * @returns A `BaseSliceResult`; a `PivotSliceResult` from a pivot viewmodel and a `FlatSliceResult` from a flat one.
    */
-  getViewportData(x0: number, y0: number, x1: number, y1: number): BaseSliceResult {
+  getViewportData(x0: number, y0: number, x1: number, y1: number, options?: { peek?: boolean }): BaseSliceResult {
+    if (options?.peek) return this.getSlice(x0, y0, x1, y1);
     const prev = this.#viewport;
     this.#viewport = { x0, y0, x1, y1 };
     const result = this.getSlice(x0, y0, x1, y1);

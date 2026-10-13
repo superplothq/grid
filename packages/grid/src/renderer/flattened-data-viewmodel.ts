@@ -22,16 +22,19 @@ export function createRowMeta(depth: number, isLeaf: boolean, isExpanded: boolea
 }
 
 /**
- * The view model output produced by [`StandardTableDataModel`](/docs/datamodel/standard-table-datamodel). Contains the flattened row data ready for the renderer.
+ * Input for a `FlattenedDataViewModel`. The constructor takes it to create the viewmodel and `updateData` takes it to update one in place. Carries the flattened row data of a standard, tree or grouped-row grid plus the grid configuration from `ViewModelInitParams`.
  */
 export interface FlattenedDataViewModelParams extends ViewModelInitParams {
   /** Column-major data arrays for the visible rows. Each inner array holds all values for one column - e.g. 3 rows with columns `[name, age]` is `[["Alice", "Bob", "Carol"], [30, 25, 28]]`. This data is always contiguous (no gaps) - only pages that form a contiguous block around the current scroll position are included. Column-major layout supports large datasets efficiently as the renderer can access and iterate a single column array without touching other columns. */
   data: any[][];
-  /** Column header labels. The layout uses this to render hierarchical column headers - each level is an array of labels. For standard tables, there is only one level and all columns are leaf-level headers. */
+  /**
+   * Column header labels, one array per header level, `columnFacets[level][colIndex]`. A plain table has one level. Extra levels above it create grouped headers; a group label is repeated on every column it covers and the layout merges the run into one header cell.
+   * @see [Facet merging](../../docs/reference/viewmodel.md#facet-merging)
+   */
   columnFacets: FacetData;
-  /** Row facet values. When `groupBy` is active, some rows are group rows (showing a group label like "USA") and others are data/leaf rows. Group rows have their group value here (e.g. `"USA"`); leaf/data rows have `null`. The renderer uses this to display group row labels in a separate facet column on the left, visually distinguishing group headers from data rows. Only present when `groupBy` is non-empty. */
+  /** Group labels, one entry per row of `data`: `rowFacet[i]`, `rowMeta[i]` and `data[col][i]` all describe row `i`. Present when the rows are grouped, absent for a plain table. A group row carries its group label here (e.g. `"USA"`) and a data row carries `null`. `rowMeta` then holds, per row: `depth`, 0 for a top-level group row, one more per nesting level, and one deeper than its group for a data row; `isExpanded`, `true` on a group row whose children are currently shown; `isLeaf`, `true` on a row that cannot be expanded, which is every data row and any group row with nothing beneath it. */
   rowFacet?: (string | null)[];
-  /** Packed row metadata byte array encoding depth, isLeaf, and isExpanded per row. */
+  /** Packed row metadata byte array encoding depth, isLeaf, and isExpanded per row. `createRowMeta` is used to pack meta. */
   rowMeta?: Uint8Array;
   /** Total number of rows the data source has, including expanded children. This is larger than the rows in `data` since pages are lazy loaded - only a contiguous subset is present in `data`. The renderer uses this for scrollbar sizing and virtual scroll calculations. */
   totalRows?: number;
@@ -41,19 +44,31 @@ export interface FlattenedDataViewModelParams extends ViewModelInitParams {
   metadata?: Partial<ViewModelMetadata>;
 }
 
-// Invariants:
-//   this.data.length === this.vTrackDefs.length (both equal numCols, built from ir.project)
-//     If this viewmodel is being generated from datamodel, projection (ir.project) determines
-//     which all fields are present in viewmodel.
-//   this.schema.length === this.data.length - Should be true
-//     Note for upstream (datamodel layer): schema is fully generated from datamodel, if projection
-//     is present, schema needs to be updated to reflect the projection so that extra fields from
-//     the original datamodel are not present in the viewmodel.
-//
-// ColumnFacets: the last level holds the original column names/labels. Any nesting or
-//     grouping is done by building additional layers on top.
 /**
- * ViewModel for flat/standard tables. Adds a single-level row facet for group labels and packed per-row metadata (`Uint8Array`) for hierarchical grouping with expand/collapse. Supports pagination via `totalRows` and `offsetTop`.
+ * ViewModel for flat, grouped-row and tree grids. A plain table is `data` plus `columnFacets`. Grouping and trees add a single-level `rowFacet` holding the group labels and a packed per-row `rowMeta` (`Uint8Array`) holding depth, leaf and expanded state, so rows can nest and expand or collapse. Supports pagination via `totalRows` and `offsetTop`.
+ *
+ * This viewmodel supports only one row facet level. The key of a grouped table and of a tree table is drawn in that one facet. `depth` controls the nesting, and `FacetDef.groupSchema` describes the fields when several fields are used to create the nesting.
+ *
+ * Example - columns `country`, `city`, `revenue`, grouped by country; USA expanded with one row, Canada collapsed. Group rows carry the aggregate in measure columns and `null` in dimension columns:
+ * ```
+ * columnFacets = [["country", "city", "revenue"]]
+ * rowFacet     = ["USA", null,  "Canada"]
+ * rowMeta      = new Uint8Array([
+ *   createRowMeta(0, false, true),    // USA group, expanded
+ *   createRowMeta(1, true,  false),   // data row under USA
+ *   createRowMeta(0, false, false),   // Canada group, collapsed
+ * ])
+ * data = [
+ *   [null, "USA", null],   // country
+ *   [null, "NYC", null],   // city
+ *   [300,  300,   90  ],   // revenue
+ * ]
+ * ```
+ *
+ * Invariants:
+ * - `this.data.length === this.vTrackDefs.length` (both equal `numCols`, built from `ir.project`). If this viewmodel is being generated from a datamodel, the projection (`ir.project`) determines which fields are present in the viewmodel.
+ * - `this.schema.length === this.data.length` should be true. Note for upstream (datamodel layer): schema is fully generated from the datamodel; if a projection is present, schema needs to be updated to reflect it so that extra fields from the original datamodel are not present in the viewmodel.
+ * - `columnFacets`: the last level holds the original column names/labels. Any nesting or grouping is done by building additional layers on top.
  */
 export class FlattenedDataViewModel extends GridDataViewModel {
   #rowFacet?: (string | null)[];
@@ -72,18 +87,23 @@ export class FlattenedDataViewModel extends GridDataViewModel {
     if (params.metadata) this.mergeMetadata(params.metadata);
   }
 
-  /** Always 1 when `rowFacet` is provided, 0 otherwise. Unlike pivot viewmodels, flat tables have at most one row facet level - depth is encoded in the row metadata instead. */
+  /** Number of row facet levels, 0 or 1. With 0 there is no row facet, i.e. a basic table. With 1 there is a single row facet that holds the group labels of a grouped-row grid or the node labels of a tree view. There is never more than one: nesting is expressed by `depth` in `rowMeta`, not by extra facet levels. */
   get numRowFacetLevels(): number {
     return this.#rowFacet ? 1 : 0;
   }
 
-  /** Row facet wrapped in level-major format: `[rowFacet]` (single level). Returns `[]` when no `rowFacet` was provided. */
+  /**
+   * Row facet wrapped in level-major format: `[rowFacet]` (single level). Returns `[]` when no `rowFacet` was provided.
+   * ```
+   * rowFacets = [["USA", null, "Canada"]]   // one level
+   * ```
+   */
   get rowFacets(): FacetData {
     return this.#rowFacet ? [this.#rowFacet] : [];
   }
 
   /**
-   * Sets the expand bit in the metadata byte. Viewmodel-level only - does not fetch children.
+   * Sets the expand bit in the metadata byte. Changes only the row's own state; the children are not added to `data`. Any real fetching needs to be done by glue code (and the datamodel if it is in use), which then passes the new rows through `updateData`.
    * @param rowIndex - The row index to expand.
    */
   expand(rowIndex: number): void {
@@ -91,7 +111,7 @@ export class FlattenedDataViewModel extends GridDataViewModel {
   }
 
   /**
-   * Clears the expand bit in the metadata byte. Viewmodel-level only - does not remove children.
+   * Clears the expand bit in the metadata byte. Changes only the row's own state; the children are not removed from `data`. Removing them needs to be done by glue code (and the datamodel if it is in use), which then passes the remaining rows through `updateData`.
    * @param rowIndex - The row index to collapse.
    */
   collapse(rowIndex: number): void {
@@ -99,7 +119,7 @@ export class FlattenedDataViewModel extends GridDataViewModel {
   }
 
   /**
-   * Flips the expand bit in the metadata byte. Viewmodel-level only - does not fetch or remove children.
+   * Flips the expand bit in the metadata byte. Changes only the row's own state; children are neither added to nor removed from `data`. Any real fetching or removing needs to be done by glue code (and the datamodel if it is in use), which then passes the resulting rows through `updateData`.
    * @param rowIndex - The row index to toggle.
    */
   toggleExpand(rowIndex: number): void {
@@ -107,8 +127,8 @@ export class FlattenedDataViewModel extends GridDataViewModel {
   }
 
   /**
-   * Swaps internal data arrays, row facet, row metadata, and pagination state without constructing a new instance. `metaState` is preserved.
-   * @param params - New [`FlattenedDataViewModelParams`](/docs/api-references/type-references#flatteneddataviewmodelparams).
+   * Updates the viewmodel with new data. Swaps internal data arrays, row facet, row metadata, and pagination state without constructing a new instance. `metaState` is preserved. It is lightweight, since the arrays are taken by reference and no rows are copied, so it can be called in the draw path.
+   * @param params - New `FlattenedDataViewModelParams`.
    */
   updateData(params: FlattenedDataViewModelParams): void {
     this.updateBase(params.data, params.columnFacets);
@@ -119,13 +139,27 @@ export class FlattenedDataViewModel extends GridDataViewModel {
     if (params.metadata) this.mergeMetadata(params.metadata);
   }
 
+  /** Clears the row facet and the row metadata, the row state this class adds on top of the base viewmodel. Must not be called directly: `reset()` calls it as part of resetting the whole viewmodel. */
   protected applyReset(): void {
     this.#rowFacet = undefined;
     this.#rowMeta = undefined;
   }
 
   /**
-   * Walks backward through row metadata to reconstruct the full group path from root to the given row. Used to identify which group was clicked (e.g. for expand/collapse).
+   * Given a row index, returns the hierarchy of the nesting for that row: the group labels from the outermost group down to the row itself. Used to identify a group by its path (e.g. for expand/collapse).
+   *
+   * Example - rows grouped by region, then country:
+   * ```
+   * row 0   Europe            depth 0
+   * row 1     Germany         depth 1
+   * row 2     France          depth 1
+   * row 3   Asia              depth 0
+   * row 4     Japan           depth 1
+   *
+   * getSelectPath(0)  ->  ["Europe"]
+   * getSelectPath(2)  ->  ["Europe", "France"]
+   * getSelectPath(4)  ->  ["Asia", "Japan"]
+   * ```
    * @param rowIndex - The row index to build the path for.
    * @returns Array of group values from root to the target row, e.g. `["Europe", "Germany"]`.
    */
@@ -156,6 +190,8 @@ export class FlattenedDataViewModel extends GridDataViewModel {
 
   /**
    * Returns a [`FlatSliceResult`](/docs/api-references/type-references#flatsliceresult) for the given range. Extends the base slice with single-level `rowFacets` and unpacked `rowMeta` ([`FlatRowMeta`](/docs/api-references/type-references#flatrowmeta) objects) for the visible rows.
+   *
+   * Not meant to be used as a public API. It is kept public only so that tests can call it. Use `getViewportData` instead, with `{ peek: true }` to read a range without changing the viewport.
    * @param x0 - Start column index (inclusive).
    * @param y0 - Start row index (inclusive).
    * @param x1 - End column index (exclusive).

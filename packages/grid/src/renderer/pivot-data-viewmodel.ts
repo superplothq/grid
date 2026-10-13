@@ -2,33 +2,48 @@ import { PivotSliceResult, FacetData, ViewModelMetadata } from "./types";
 import { GridDataViewModel, ViewModelInitParams } from "./grid-data-viewmodel";
 
 /**
- * Output of [`PivotTableDataModel.getViewModelData`](/docs/datamodel/pivot-table-datamodel#how-it-works). A fully reshaped 2D pivot grid ready for the renderer.
+ * Input for a `PivotDataViewModel`. The constructor takes it to create the viewmodel and `updateData` takes it to update one in place. Carries the 2D pivot data, the facets of both axes, and the grid configuration from `ViewModelInitParams`.
  */
 export interface PivotDataViewModelParams extends ViewModelInitParams {
-  /** 2D grid of aggregated values. `data[col][row]` holds the value at column position `col` and row position `row`. `null` means no data exists for that cell (the combination was not observed in the source data). */
+  /** 2D grid of values, column-major: `data[col][row]` is the value at column `col` and row `row`. One inner array per column of `columnFacets`, one entry per row of `rowFacets`. `null` means there is no value for that cell. */
   data: any[][];
-  /** Column facet levels. Each inner array holds values for one facet level. For `cross("quarter", concat("revenue", "cost"))`, this has two dimension levels (quarter) plus a measure-name level. */
+  /**
+   * Column header values, one array per header level, `columnFacets[level][colIndex]`. A value that covers several consecutive columns is repeated on each of them and the layout merges the run into one header cell, e.g. `[["Q1", "Q1", "Q2", "Q2"], ["revenue", "cost", "revenue", "cost"]]`.
+   * @see [Facet merging](../../docs/reference/viewmodel.md#facet-merging)
+   */
   columnFacets: FacetData;
-  /** Row facet levels. Same structure as `columnFacets` but for the row axis. Absent when the row axis has no dimensions. */
+  /**
+   * Row header values, one array per level, `rowFacets[level][rowIndex]`. Entry `rowIndex` of every level describes row `rowIndex` of `data`. Same structure and merging as `columnFacets`, applied to the row axis; `null` at a level means the row has no value there, such as a subtotal row. Absent when there are no row headers.
+   * @see [Facet merging](../../docs/reference/viewmodel.md#facet-merging)
+   */
   rowFacets?: FacetData;
   /** Metadata for value cells, facets, and headers. Merged into the ViewModel on construction and `updateData`. */
   metadata?: Partial<ViewModelMetadata>;
 }
 
-// Invariants:
-//   this.data.length === this.vTrackDefs.length
-//   this.schema.length is different — it holds the raw dimension/measure definitions from the
-//     dataset (e.g. 5 fields), while data.length is the pivoted column count wrt dimensional value
-//     after reshaping (e.g. 2 dimensions × 3 measure values = 6 columns).
 /**
- * ViewModel for pivot grids. Adds multi-level row facets on top of [`GridDataViewModel`](/docs/viewmodel). Consecutive rows with the same facet value at a level are merged vertically by the layout; `null` at a deeper level causes the parent level's cell to span horizontally.
+ * ViewModel for pivot grids. Adds multi-level row facets on top of the base viewmodel, so both axes can carry nested headers. Repeated facet values are merged into spanning header cells by the layout. Pagination is not supported: all rows are loaded at once.
+ *
+ * Example - quarters over measures on the column axis, regions on the row axis:
+ * ```
+ * columnFacets = [["Q1", "Q1", "Q2", "Q2"], ["revenue", "cost", "revenue", "cost"]]
+ * rowFacets    = [["Europe", "Asia"]]
+ * data = [
+ *   [10, 30],   // Q1 revenue
+ *   [ 4, 12],   // Q1 cost
+ *   [20, 40],   // Q2 revenue
+ *   [ 8, 16],   // Q2 cost
+ * ]
+ * ```
+ *
+ * Invariants:
+ * - `this.data.length === this.vTrackDefs.length`
+ * - `this.schema.length` is different - it holds the raw dimension/measure definitions from the dataset (e.g. 5 fields), while `data.length` is the pivoted column count wrt dimensional value after reshaping (e.g. 2 dimensions × 3 measure values = 6 columns).
+ * @see [Facet merging](../../docs/reference/viewmodel.md#facet-merging)
  */
 export class PivotDataViewModel extends GridDataViewModel {
   #rowFacets?: FacetData;
 
-  /**
-   * @param params - [`PivotDataViewModelParams`](/docs/api-references/type-references#pivotdataviewmodelparams) containing the reshaped 2D pivot data.
-   */
   constructor(params: PivotDataViewModelParams) {
     super(params.data, params.columnFacets);
     this.#rowFacets = params.rowFacets;
@@ -48,8 +63,8 @@ export class PivotDataViewModel extends GridDataViewModel {
   }
 
   /**
-   * Swaps internal data arrays, row facets, and re-initializes rendering options without constructing a new instance. `metaState` is preserved.
-   * @param params - New [`PivotDataViewModelParams`](/docs/api-references/type-references#pivotdataviewmodelparams).
+   * Updates the viewmodel with new data. Swaps internal data arrays, row facets, and re-initializes rendering options without constructing a new instance. `metaState` is preserved. It is lightweight, since the arrays are taken by reference and no rows are copied, so it can be called in the draw path.
+   * @param params - New `PivotDataViewModelParams`.
    */
   updateData(params: PivotDataViewModelParams): void {
     this.updateBase(params.data, params.columnFacets);
@@ -59,12 +74,15 @@ export class PivotDataViewModel extends GridDataViewModel {
     if (params.metadata) this.mergeMetadata(params.metadata);
   }
 
+  /** Clears the row facets, the row state this class adds on top of the base viewmodel. Must not be called directly: `reset()` calls it as part of resetting the whole viewmodel. */
   protected applyReset(): void {
     this.#rowFacets = undefined;
   }
 
   /**
    * Returns a [`PivotSliceResult`](/docs/api-references/type-references#pivotsliceresult) for the given range. Extends the base slice with row facets transposed to `rowFacets[rowIndex][level]`.
+   *
+   * Not meant to be used as a public API. It is kept public only so that tests can call it. Use `getViewportData` instead, with `{ peek: true }` to read a range without changing the viewport.
    * @param x0 - Start column index (inclusive).
    * @param y0 - Start row index (inclusive).
    * @param x1 - End column index (exclusive).

@@ -163,4 +163,5 @@ Read these before implementing:
 - Renderer, events, selections: https://superplot.dev/grid/docs/renderer
 - Type references: https://superplot.dev/grid/docs/type-references
 - The `.d.ts` files in `dist/` of this package carry JSDoc for the exported API - read them for exact signatures.
+- Longer reference docs live in `docs/reference/*.md` in this package. JSDoc `@see` links of the form `../../docs/...` are relative to the declaring `.d.ts` file. Anchors are GitHub-style heading slugs (lowercase, spaces to hyphens, punctuation dropped), so a heading that JSDoc links to must not be renamed without updating the links.
 - npm: https://www.npmjs.com/package/@superplot/grid

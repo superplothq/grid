@@ -46,7 +46,7 @@ const ExpandAllButton: React.FC<ExpandAllButtonProps> = ({ depth, viewModel, ren
   const collectRowsAtDepth = useCallback((): { path: string[]; meta: FlatRowMeta }[] => {
     const vp = viewModel.viewport;
     if (vp.y1 <= vp.y0) return [];
-    const slice = viewModel.getSlice(0, vp.y0, 1, vp.y1) as FlatSliceResult;
+    const slice = viewModel.getViewportData(0, vp.y0, 1, vp.y1, { peek: true }) as FlatSliceResult;
     const rows: { path: string[]; meta: FlatRowMeta }[] = [];
     for (let i = 0; i < slice.rowMeta.length; i++) {
       const m = slice.rowMeta[i];
