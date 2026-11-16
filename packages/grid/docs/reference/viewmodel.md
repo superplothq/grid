@@ -4,85 +4,26 @@ title: DataViewModel
 
 ## Overview
 
-A DataViewModel is the render-ready structure the grid draws from. It holds the data as column-major arrays, the facet values that become headers on both axes (rows and columns), and the rendering configuration for columns and facet levels. The renderer never touches a datamodel or a datasource. It only asks the viewmodel for the slice of data that is in view.
-
-There are three classes, all exported from `@superplot/grid/renderer`:
-
-- `GridDataViewModel` - the abstract base. It handles everything common to every viewmodel: the column axis (data arrays, column facets, their sizing and rendering configuration), pagination state, metadata, the `metaState` store, slicing, and the viewport event.
-- `PivotDataViewModel` - for pivot grids. Adds multi-level row facets.
-- `FlattenedDataViewModel` - for plain tables, grouped-row grids and tree grids. Adds a single row facet, packed per-row metadata, and pagination.
+- A DataViewModel is the render-ready structure the grid draws from.
+- It holds
+    - The data as column-major arrays
+    - The facet values that become headers on both axes (rows and columns)
+    - The rendering configuration for columns and facet levels.
+- The consumer (renderer in this case) never touches a datamodel or a datasource. It only asks the viewmodel for the slice of data that is in view.
+- There are three classes:
+    - The abstract base `GridDataViewModel`
+        - It handles everything common to every viewmodel: the column axis (data arrays, column facets, their sizing and rendering configuration), pagination state, metadata, the `metaState` store, slicing, and the viewport event.
+    - For pivot grids `PivotDataViewModel`
+        - Adds multi-level row facets.
+    - For plain tables, grouped-row grids and tree grids `FlattenedDataViewModel`
+        - Adds a single row facet, packed per-row metadata, and pagination.
 
 ## Role in the pipeline
 
-The grid pipeline is **DataSource -> DataModel -> (glue code) -> ViewModel -> Renderer**.
+The grid pipeline is **DataSource -> DataModel -> (glue code) -> ViewModel (this) -> Renderer**.
 
 The viewmodel is the data the renderer needs to draw a grid. Glue code prepares the viewmodel, either from a datamodel's output or from data it builds itself, and the renderer draws from it. The path from viewmodel to renderer is designed to be fast. It is memory reads and array slicing, with no computation. Updating the viewmodel and redrawing is the way to push new data into the grid.
 
-## Unidirectional data flow
-
-Data flows one way, from the viewmodel to the renderer. The renderer never mutates the viewmodel's data.
-
-1. Create a viewmodel with your data.
-2. Give it to the grid with `grid.data = viewModel` and call `grid.draw()`.
-3. On an interaction or a data change, update the same viewmodel with `updateData`, assign it again, and draw.
-
-```ts
-import { PivotDataViewModel } from "@superplot/grid/renderer";
-
-// initial render
-const viewModel = new PivotDataViewModel(params);
-grid.data = viewModel;
-grid.draw();
-
-// on a data change: update in place, assign again, draw
-const newParams = await dataModel.getViewModelData(config);
-viewModel.updateData(newParams);
-grid.data = viewModel;
-grid.draw();
-```
-
-One viewmodel instance lives for the lifetime of a grid. `updateData` only swaps array references and re-resolves the options, so the cycle is cheap enough to run on every change.
-
-## Lifecycle
-
-**One viewmodel per grid.** The recommended setup is a single viewmodel instance attached to a single grid instance for as long as the grid lives. When the data changes, update that instance with `updateData` instead of creating a new viewmodel. A new instance starts with an empty `metaState`, no registered callbacks and no remembered `options`, so everything kept there would be lost on each change.
-
-**Construct with data.** By default the constructor expects data.
-
-```ts
-const viewModel = new FlattenedDataViewModel({ data, columnFacets, options });
-```
-
-**Start blank while data is in flight.** When the data is still being fetched and the layer above manages that, create a blank viewmodel with the static `createBlank`. It takes the grid configuration (`options`, `schema`) up front and has no data, no columns and no facets.
-
-```ts
-const viewModel = FlattenedDataViewModel.createBlank({ options });
-grid.data = viewModel;
-grid.draw();                    // nothing to render yet
-
-viewModel.updateData(await fetchParams());
-grid.data = viewModel;          // assign again: a blank viewmodel is held back from the layout
-grid.draw();
-```
-
-While the viewmodel is blank, `grid.draw()` renders no cells. The grid shows its loading surface (`GridConfig.loadingRenderer`) and emits `viewDataEmpty` with reason `no-data`.
-
-**Update in place.** `updateData(params)` replaces the data, the facets and, for a flat viewmodel, the pagination state. What it keeps:
-
-- `options`, when the new params omit them. Passing `options` replaces the remembered ones in full. There is no per-key merge with the previous options, and missing fields are filled from the defaults.
-- `metaState` and registered callbacks, always.
-- `metadata`, unless the new params carry some. The merge is shallow.
-
-**Reset.** `reset()` returns the viewmodel to its blank state. It drops the data, facets, pagination state and metadata. It keeps the remembered `options`, the `schema`, `metaState` and registered callbacks, so the next `updateData` renders the same way even when it carries data only.
-
-**Blank versus empty.** Two different questions:
-
-| Method | `true` when |
-|---|---|
-| `isDataLoaded()` | data has been given to the viewmodel. `false` only after `createBlank()` or `reset()`, until the next `updateData`. |
-| `isEmpty()` | the loaded data has zero rows. Also `true` for a blank viewmodel. |
-
-Use `isDataLoaded()` to tell "still loading" from "loaded, and there are no rows".
 
 ## Data layout
 
@@ -111,22 +52,29 @@ const columnFacets: FacetData = [
 ];
 ```
 
-Dimensions:
+// TODO[example]
 
-- `numCols` and `numRows` are the number of columns and rows currently loaded in the viewmodel.
-- `totalRows` is the number of rows in the full source, and `offsetTop` is how many source rows come before the loaded block. They differ from `numRows` and `0` only for a paginated flat table. See [Pagination](#pagination).
+- For dimensions (`numRows`, `numCols`), see the JSDoc on [`GridDataViewModel`](../../dist/renderer/grid-data-viewmodel.d.ts).
+- For pagination (`totalRows`, `offsetTop`), see [Pagination](#pagination).
 
 ## Facet merging
 
-Facet data is stored level-major, `facets[level][index]`, and a value that covers several consecutive columns or rows is repeated at each of them. The layout turns that into merged header cells with two rules.
+Facets are the row and column headers, and headers can have a hierarchy, such as quarter over measure. The layout draws a hierarchy by merging cells. The viewmodel describes it by repeating labels or by using `null`.
 
-**Same value, same ancestors, consecutive indexes: one cell.** A run of equal values on a level, whose values on every outer level are also equal, is drawn as a single cell spanning the run. This works along the axis: across columns for column facets, down rows for row facets.
+Facet data is stored level-major, `facets[level][index]`.
 
-**`null`: no cell at this level, the outer cell spans across.** When an entry is `null` at a level, nothing is drawn there and the nearest non-null value on an outer level spans across the levels below it. This is how a parent-only entry such as a subtotal is drawn. A spanning cell never merges with a non-spanning neighbour, even when the values match, because the two have different shapes.
+Both column facets and row facets merge along two axes.
 
-Example, row facets with two levels, region over country. Index 0 is a Europe subtotal:
+- **Primary merging groups labels.** A label is repeated on every column or row it covers, and the repeated labels merge into one cell. Column facets merge horizontally, and row facets merge vertically.
+- **Secondary merging covers missing labels.** A null at a level means there is no label there, and the label above it (column facets) or to its left (row facets) spans over it. Column facets merge vertically, and row facets merge horizontally.
 
-```
+### Row facets merging
+
+- Merge vertically: the same label on consecutive rows becomes one cell.
+- Merge horizontally: `null` at a level means no cell there, and the label to its left spans across.
+
+```js
+// Two levels, region over country. Index 0 is a Europe subtotal
 rowFacets = [
   ["Europe", "Europe",  "Europe", "N. America", "N. America"],   // level 0
   [null,     "Germany", "France", null,         "USA"       ],   // level 1
@@ -151,21 +99,43 @@ Rendered with levels as columns and indexes as rows:
 
 Index 0 and index 1 are both "Europe" but do not merge: index 0 spans across level 1 and index 1 does not.
 
-Column facets follow the same merging logic, rotated a quarter turn. Levels are header rows instead of header columns, and indexes are columns instead of rows. A run of equal values on a level, with equal values on every level above it, merges across those columns into one header cell. A `null` on a lower header row means no cell there, and the header above spans down over it.
+### Column facets merging
 
-## getViewportData
+- Merge horizontally: the same label on consecutive columns becomes one cell.
+- Merge vertically: `null` at a level means no cell there, and the label above spans down.
 
-```ts
-getViewportData(x0: number, y0: number, x1: number, y1: number, options?: { peek?: boolean }): BaseSliceResult
+```js
+// Two levels, quarter over measure. Index 4 is a grand total:
+columnFacets = [
+  ["Q1",      "Q1",   "Q2",      "Q2",   "Total"],   // level 0
+  ["Revenue", "Cost", "Revenue", "Cost", null   ],   // level 1
+]
 ```
+
+Rendered with levels as rows and indexes as columns:
+
+```
+               0         1         2         3         4
+          ┌───────────────────┬───────────────────┬─────────┐
+  level 0 │        Q1         │        Q2         │  Total  │
+          ├─────────┬─────────┼─────────┬─────────┤         │
+  level 1 │ Revenue │ Cost    │ Revenue │ Cost    │  (↓)    │
+          └─────────┴─────────┴─────────┴─────────┴─────────┘
+```
+
+- "Q1" repeats at index 0 and 1, so it is one cell spanning both columns. The same applies to "Q2".
+- "Total" has `null` at level 1, so it spans down across both header rows.
+
+## Get data for viewport: `getViewportData`
+
+For the signature, see the JSDoc on [`GridDataViewModel`](../../dist/renderer/grid-data-viewmodel.d.ts).
 
 Returns the data for the range of columns `x0` to `x1 - 1` and rows `y0` to `y1 - 1`. Start bounds are inclusive and end bounds are exclusive. The renderer calls it on every render cycle with the visible range plus overscan.
 
-The result is cut to the range and indexed relative to it, so `data[0][0]` is the cell at `x0`, `y0`. Two things differ from how the viewmodel stores them:
+The result is cut to the range and indexed relative to it, so `data[0][0]` is the cell at `x0`, `y0`. Two things come back in a different shape from how the viewmodel stores them:
 
-- **Facets are transposed.** The viewmodel stores `columnFacets[level][colIndex]`. The result has `columnFacets[colIndex][level]`: one array per column, holding that column's value at every level. Row facets come back the same way for a pivot, `rowFacets[rowIndex][level]`. For a flat table `rowFacets` is a plain list with one label per row, and `rowMeta` is unpacked into `{ depth, isLeaf, isExpanded }` objects.
-- **Two sets of counts.** `numRows` and `numCols` are the totals of the viewmodel. `sliceNumRows` and `sliceNumCols` are the size of the result.
-- **Two more values for pagination.** `totalRows`, the number of rows in the full source, and `offsetTop`, the number of source rows before the loaded block, become useful when there is pagination. They are not part of the result; read them from the viewmodel. Row indexes in the range are relative to the loaded block, so row `y` of the range is source row `offsetTop + y`. See [Pagination](#pagination).
+- **Facets are transposed.** The viewmodel stores `columnFacets[level][colIndex]`. The result has `columnFacets[colIndex][level]`: one array per column, holding that column's value at every level. A pivot returns row facets transposed the same way, `rowFacets[rowIndex][level]`. A flat table returns one entry per row, the group label or `null`. With no row facets, `rowFacets` is an empty array.
+- **Row metadata is unpacked.** A flat table returns `rowMeta` as `{ depth, isLeaf, isExpanded }` objects instead of packed bytes.
 
 ```ts
 // a viewmodel with two header levels, four columns and three rows
@@ -180,19 +150,29 @@ slice.sliceNumRows;   // 2
 slice.sliceNumCols;   // 2
 slice.columnFacets;   // [["Q1", "cost"], ["Q2", "revenue"]]
 slice.data;           // [[1, 2], [40, 50]]
+
+// pivot with two row facet levels
+// rowFacets = [["Europe", "Europe", "Asia"], ["Germany", "France", "Japan"]]
+(slice as PivotSliceResult).rowFacets;   // [["Europe", "Germany"], ["Europe", "France"]]
+
+// flat table whose leaf rows carry labels: Europe is an expanded group, the countries beneath it are leaves
+// rowFacet = ["Europe", "Germany", "France"]
+(slice as FlatSliceResult).rowFacets;    // ["Europe", "Germany"]
+(slice as FlatSliceResult).rowMeta;      // [{ depth: 0, isLeaf: false, isExpanded: true },
+                                         //  { depth: 1, isLeaf: true,  isExpanded: false }]
+
+// flat table with data rows beneath the deepest group: Europe is an expanded group, the two rows beneath it are its data rows
+// rowFacet = ["Europe", null, null]
+(slice as FlatSliceResult).rowFacets;    // ["Europe", null]
+(slice as FlatSliceResult).rowMeta;      // [{ depth: 0, isLeaf: false, isExpanded: true },
+                                         //  { depth: 1, isLeaf: true,  isExpanded: false }]
+
+// plain table: data and columnFacets only
+(slice as FlatSliceResult).rowFacets;    // []
+(slice as FlatSliceResult).rowMeta;      // []
 ```
 
-When the range is empty, `data` and `columnFacets` are absent from the result.
-
-The declared return type is `BaseSliceResult`. Cast the result to `PivotSliceResult` or `FlatSliceResult` to read `rowFacets` and `rowMeta`.
-
-**It also declares the viewport.** A plain call tracks `viewModel.viewport` and, when the range differs from the previous one, fires `viewportDataChange`. See [Events](#events).
-
-**Reading without declaring a viewport.** Pass `{ peek: true }` to read a range with no side effects: the viewport is not recorded and no callback fires. Use it for every read that is not the drawing of the visible range.
-
-```ts
-const firstCell = viewModel.getViewportData(0, 0, 1, 1, { peek: true }).data?.[0]?.[0];
-```
+When both dimensions are empty (`x0 === x1` and `y0 === y1`), `data` and `columnFacets` are absent from the result.
 
 ## Events
 
@@ -211,17 +191,16 @@ unsubscribe();
 
 **What it is for.** Work that should follow what is in view, on rows that are already loaded: expanding or decorating the rows that just scrolled in, or fetching extra detail for them.
 
-**What it is not for.** It does not report rows that are missing. Detecting that the rows on screen are not loaded is the layout's job, not the viewmodel's, and is covered with the grid.
+**What it is not for.** It does not report rows that are missing. Detecting that the rows on screen are not loaded is the consumer's job (the layout, when the grid is the consumer), not the viewmodel's.
 
-Subscriptions belong to the viewmodel instance. They survive `updateData` and `reset()`, which is one more reason to keep a single instance for the life of a grid.
+## Facet and vertical track configuration
 
-## VTrackDefs and FacetDefs
+A grid is made of rows and columns of data cells. Above the columns are the column facets: the leaf level is the column headers, and higher levels, if any, group those headers into a hierarchy. To the left of the rows are the row facets, which work the same way for rows.
 
-A grid is made of vertical tracks, the columns of data cells, and facet tracks, the header rows and header columns. `GridDataViewModelOptions` configures how each is drawn. It is passed as `options` in the params. It has two parts, `vTrackDefs` for the vertical tracks and `facetDefs` for the facet tracks, both described below.
+- **`VTrackDef` configures one data column.** A data column together with its leaf header cell is a vertical track. There is one `VTrackDef` per data column. Row facet columns are not part of `vTrackDefs`.
+- **`FacetDef` configures one facet level.** Each level comes from one dimension, such as quarter or region, and holds that dimension's values. Every facet cell is drawn by the `FacetDef` of its level, including the leaf header cells above the data columns.
 
-Everything is optional. The viewmodel fills the defaults and exposes the complete result as `viewModel.vTrackDefs` and `viewModel.facetDefs`.
-
-### Vertical tracks (VTrackDef)
+### Vertical tracks (`VTrackDef`)
 
 Each column of data cells is a vertical track. A track is the lowest level of column. Column facets may group several tracks under a shared header, but a `VTrackDef` applies to the track, not to the group. The `vTrackDefs` array is indexed by column position.
 
@@ -259,7 +238,6 @@ Defaults for a column, as seen on `viewModel.vTrackDefs[col]`:
 - `renderer`: `textRenderer`
 - `colSize`: `{ strategy: "max-cell" }`
 - `valueFormatter`: the `valueFormatter` of the deepest column facet level that defines one, otherwise absent
-- `cellHeight` and `sampleData`: absent. They are only kept when the same entry also supplies a `renderer`.
 
 A `valueFormatter` turns a raw value into what the cell renderer receives. The viewmodel only stores it. The grid's layout applies it to each data cell and hands the result to `renderer`, with the raw value still available as `ctx.rawValue`.
 

@@ -1,8 +1,7 @@
 import { GridDataViewModel } from "./grid-data-viewmodel";
 import { GridConfig, defaultConfig } from "./grid-config";
 import CellManager from "./cell-manager";
-import { addToRegistry } from "./registry";
-import { Constructor, FacetPredicate } from "./types";
+import { FacetPredicate } from "./types";
 import { applyThemeTokens } from "./themes";
 import StandardLayout, { LayoutEvents, CELL_EVENT_NAMES, CellEventName } from "./standard-layout";
 import GroupedRowLayout from "./grouped-row-layout";
@@ -601,9 +600,5 @@ export default class Grid extends GridWithEvents {
     this.#highlights.clear();
     this.#syncHighlightsToLayout();
     this.draw();
-  }
-
-  static register<T>(type: string, name: string, cls: Constructor<T>): void {
-    addToRegistry(type, name, cls);
   }
 }

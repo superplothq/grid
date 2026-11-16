@@ -5,15 +5,10 @@ import { GridConfig } from "./grid-config";
 import { PlaceCellFn } from "./mixins";
 import PFixture from "./fixture-proto";
 
-export type Constructor<T> = new (...args: any[]) => T;
-
-export type Registry = Map<string, Map<string, Object>>;
-
 export type Theme = Record<string, string | number>;
 
 export type GridWin = Window & {
   __dataflow_grid__: {
-    registry: Registry;
     themes: Map<string, Theme>;
   };
 };
@@ -200,6 +195,7 @@ export type ColAutoSizeConfig =
  *   facetDefs: { row: [], col: [{ valueFormatter: numbersOnly }], axis: "col" },
  * };
  * ```
+ * @see [Grid value formatter](../../docs/reference/grid-value-formatter.md)
  */
 export type ValueFormatter<T = any> = (val: T, ctx: ValueCellDataContext) => string | null | undefined;
 

@@ -19,6 +19,7 @@
     "datasource",
     "datamodel",
     "viewmodel",
+    "grid",
     "renderer",
     "type-references"
   ]

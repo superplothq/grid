@@ -15,6 +15,8 @@ const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
   weight: ['400', '500', '600'],
   variable: '--font-mono-next',
+  fallback: ['SF Mono', 'Menlo', 'monospace'],
+  adjustFontFallback: false,
 });
 
 export const metadata: Metadata = {
