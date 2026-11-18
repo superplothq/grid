@@ -458,3 +458,12 @@ html[data-theme='dark'] #nd-docs-layout .shiki span {
 #nd-docs-layout .sample-conversation .demo-chatbox-count::after {
   content: '';
 }
+
+.example-link-icon {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.3em;
+  vertical-align: -0.15em;
+  color: var(--accent);
+}

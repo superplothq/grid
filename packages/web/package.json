@@ -3,11 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "dev": "node scripts/emit-sample-sources.mjs && next dev --port 3334 --disable-source-maps",
-    "dev:preview": "NEXT_DIST_DIR=.next-preview next build && OUT_DIR=.next-preview node scripts/serve-out.mjs",
-    "build": "node scripts/emit-sample-sources.mjs && next build",
+    "dev": "node scripts/emit-sample-sources.mjs && node scripts/emit-examples.mjs && next dev --port 3334 --disable-source-maps",
+    "dev:preview": "bun --filter @superplot/grid examples:build && node scripts/emit-examples.mjs && NEXT_DIST_DIR=.next-preview next build && OUT_DIR=.next-preview node scripts/serve-out.mjs",
+    "ingest": "bun --filter @superplot/grid examples:build && node scripts/emit-sample-sources.mjs && node scripts/emit-examples.mjs",
+    "build": "bun run ingest && next build",
     "start": "serve out",
-    "types:check": "fumadocs-mdx && tsc --noEmit",
+    "types:check": "fumadocs-mdx && bun --filter @superplot/grid examples:build && node scripts/emit-examples.mjs && tsc --noEmit",
     "postinstall": "fumadocs-mdx",
     "lint": "eslint"
   },

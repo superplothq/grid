@@ -15,6 +15,7 @@ title: DataViewModel
         - It handles everything common to every viewmodel: the column axis (data arrays, column facets, their sizing and rendering configuration), pagination state, metadata, the `metaState` store, slicing, and the viewport event.
     - For pivot grids `PivotDataViewModel`
         - Adds multi-level row facets.
+        - Doesn't support pagination.
     - For plain tables, grouped-row grids and tree grids `FlattenedDataViewModel`
         - Adds a single row facet, packed per-row metadata, and pagination.
 
@@ -52,7 +53,7 @@ const columnFacets: FacetData = [
 ];
 ```
 
-// TODO[example]
+See the [nested column facets example](../../examples/dist/nested-column-facets.ts).
 
 - For dimensions (`numRows`, `numCols`), see the JSDoc on [`GridDataViewModel`](../../dist/renderer/grid-data-viewmodel.d.ts).
 - For pagination (`totalRows`, `offsetTop`), see [Pagination](#pagination).
@@ -126,83 +127,22 @@ Rendered with levels as rows and indexes as columns:
 - "Q1" repeats at index 0 and 1, so it is one cell spanning both columns. The same applies to "Q2".
 - "Total" has `null` at level 1, so it spans down across both header rows.
 
-## Get data for viewport: `getViewportData`
-
-For the signature, see the JSDoc on [`GridDataViewModel`](../../dist/renderer/grid-data-viewmodel.d.ts).
-
-Returns the data for the range of columns `x0` to `x1 - 1` and rows `y0` to `y1 - 1`. Start bounds are inclusive and end bounds are exclusive. The renderer calls it on every render cycle with the visible range plus overscan.
-
-The result is cut to the range and indexed relative to it, so `data[0][0]` is the cell at `x0`, `y0`. Two things come back in a different shape from how the viewmodel stores them:
-
-- **Facets are transposed.** The viewmodel stores `columnFacets[level][colIndex]`. The result has `columnFacets[colIndex][level]`: one array per column, holding that column's value at every level. A pivot returns row facets transposed the same way, `rowFacets[rowIndex][level]`. A flat table returns one entry per row, the group label or `null`. With no row facets, `rowFacets` is an empty array.
-- **Row metadata is unpacked.** A flat table returns `rowMeta` as `{ depth, isLeaf, isExpanded }` objects instead of packed bytes.
-
-```ts
-// a viewmodel with two header levels, four columns and three rows
-// columnFacets = [["Q1", "Q1", "Q2", "Q2"], ["revenue", "cost", "revenue", "cost"]]
-// data         = [[10, 20, 30], [1, 2, 3], [40, 50, 60], [4, 5, 6]]
-
-const slice = viewModel.getViewportData(1, 0, 3, 2);   // columns 1-2, rows 0-1
-
-slice.numRows;        // 3
-slice.numCols;        // 4
-slice.sliceNumRows;   // 2
-slice.sliceNumCols;   // 2
-slice.columnFacets;   // [["Q1", "cost"], ["Q2", "revenue"]]
-slice.data;           // [[1, 2], [40, 50]]
-
-// pivot with two row facet levels
-// rowFacets = [["Europe", "Europe", "Asia"], ["Germany", "France", "Japan"]]
-(slice as PivotSliceResult).rowFacets;   // [["Europe", "Germany"], ["Europe", "France"]]
-
-// flat table whose leaf rows carry labels: Europe is an expanded group, the countries beneath it are leaves
-// rowFacet = ["Europe", "Germany", "France"]
-(slice as FlatSliceResult).rowFacets;    // ["Europe", "Germany"]
-(slice as FlatSliceResult).rowMeta;      // [{ depth: 0, isLeaf: false, isExpanded: true },
-                                         //  { depth: 1, isLeaf: true,  isExpanded: false }]
-
-// flat table with data rows beneath the deepest group: Europe is an expanded group, the two rows beneath it are its data rows
-// rowFacet = ["Europe", null, null]
-(slice as FlatSliceResult).rowFacets;    // ["Europe", null]
-(slice as FlatSliceResult).rowMeta;      // [{ depth: 0, isLeaf: false, isExpanded: true },
-                                         //  { depth: 1, isLeaf: true,  isExpanded: false }]
-
-// plain table: data and columnFacets only
-(slice as FlatSliceResult).rowFacets;    // []
-(slice as FlatSliceResult).rowMeta;      // []
-```
-
-When both dimensions are empty (`x0 === x1` and `y0 === y1`), `data` and `columnFacets` are absent from the result.
-
-## Events
-
-A viewmodel has one event, `viewportDataChange`. Subscribe with `register`, which returns a function that removes the subscription.
-
-```ts
-const unsubscribe = viewModel.register("viewportDataChange", (viewport) => {
-  // viewport: { x0, y0, x1, y1 } - the range of loaded rows and columns now in view
-});
-
-// later
-unsubscribe();
-```
-
-**When it fires.** After a `getViewportData` call whose range differs from the previous one, debounced by 50ms so a fast scroll produces one event at the end rather than one per frame. A call with `{ peek: true }` never fires it. The first `getViewportData` after an `updateData` always fires it, since new data may sit behind the same range.
-
-**What it is for.** Work that should follow what is in view, on rows that are already loaded: expanding or decorating the rows that just scrolled in, or fetching extra detail for them.
-
-**What it is not for.** It does not report rows that are missing. Detecting that the rows on screen are not loaded is the consumer's job (the layout, when the grid is the consumer), not the viewmodel's.
+See the [row and column facet merging example](../../examples/dist/row-and-column-facet-merging.ts) for both axes merging together in a rendered pivot.
 
 ## Facet and vertical track configuration
 
 A grid is made of rows and columns of data cells. Above the columns are the column facets: the leaf level is the column headers, and higher levels, if any, group those headers into a hierarchy. To the left of the rows are the row facets, which work the same way for rows.
+
+See [Facet merging](#facet-merging) for how facet data describes this hierarchy.
 
 - **`VTrackDef` configures one data column.** A data column together with its leaf header cell is a vertical track. There is one `VTrackDef` per data column. Row facet columns are not part of `vTrackDefs`.
 - **`FacetDef` configures one facet level.** Each level comes from one dimension, such as quarter or region, and holds that dimension's values. Every facet cell is drawn by the `FacetDef` of its level, including the leaf header cells above the data columns.
 
 ### Vertical tracks (`VTrackDef`)
 
-Each column of data cells is a vertical track. A track is the lowest level of column. Column facets may group several tracks under a shared header, but a `VTrackDef` applies to the track, not to the group. The `vTrackDefs` array is indexed by column position.
+Each vertical track is configured on its own, by its column index in `vTrackDefs`, and its `VTrackDef` applies to every data cell in that track. Column facets may group several tracks under a shared header, but a `VTrackDef` applies to the track, not to the group. Use this when you already have the index of the column to configure, usually from a user interaction. For example, search the column facets for a matching label to find a column's index, then configure that column. Row facet columns and column header cells are not configured here; `FacetDef` configures them. When you do not have the index ready, use match-all rules instead.
+
+TODO[doc] link the match-all docs once they are written
 
 A table with three columns, Name, Revenue and Trend. The marked column is one vertical track, configured by `vTrackDefs[1]`:
 
@@ -233,11 +173,13 @@ const options: GridDataViewModelOptions = {
 };
 ```
 
+See the [column renderer wave example](../../examples/dist/vtrackdef-renderer-wave.ts) for changing renderers by column index at runtime.
+
 Defaults for a column, as seen on `viewModel.vTrackDefs[col]`:
 
 - `renderer`: `textRenderer`
-- `colSize`: `{ strategy: "max-cell" }`
-- `valueFormatter`: the `valueFormatter` of the deepest column facet level that defines one, otherwise absent
+- `colSize`: `{ strategy: "max-cell" }`, see the [column sizing example](../../examples/dist/column-sizing.ts)
+- `valueFormatter`: the `valueFormatter` of the deepest column facet level that defines one, otherwise absent, see the [value formatter levels example](../../examples/dist/value-formatter-levels.ts)
 
 A `valueFormatter` turns a raw value into what the cell renderer receives. The viewmodel only stores it. The grid's layout applies it to each data cell and hands the result to `renderer`, with the raw value still available as `ctx.rawValue`.
 
@@ -280,6 +222,8 @@ A `FacetDef` has two renderers:
 - `trackRenderer` draws each facet value cell on the level, such as "Alice", "Q1" or "USA".
 - `headerRenderer` draws the level's label in the corner area, such as "Name" or "Region". It receives the level's `text`.
 
+See the [row group tree header example](../../examples/dist/row-group-tree-header.ts) for a `headerRenderer` that draws the grouping fields of a nested row facet as a tree.
+
 Two of its fields apply to one axis only. `colSize` is used for row facets, since a column facet takes the width of the data track beneath it. `valueFormatter` is used for column facets, where it is the default formatter for the data values of every column.
 
 ```ts
@@ -306,6 +250,8 @@ Defaults for a level, as seen on `viewModel.facetDefs.col[level]` and `viewModel
 - `trackRenderer`: `defaultFacetRenderer`
 - everything else: absent unless given
 
+See the [column sizing example](../../examples/dist/column-sizing.ts) for a `trackRenderer` that handles header clicks, and the [value formatter levels example](../../examples/dist/value-formatter-levels.ts) for a `valueFormatter` on a column facet level.
+
 ### Column sizing strategies
 
 `ColAutoSizeConfig` sets how a track gets its width. It goes on `VTrackDef.colSize` for a data column and on `FacetDef.colSize` for a row facet track. There are three strategies:
@@ -314,73 +260,53 @@ Defaults for a level, as seen on `viewModel.facetDefs.col[level]` and `viewModel
 - `"clamped-width"`. Content-sized, then clamped between optional `minWidthInPx` and `maxWidthInPx`.
 - `"static"`. A fixed width in `px`, `fr` or `%`. No content measurement takes place.
 
-```ts
-{ strategy: "max-cell" }
+- Every strategy accepts `excludeColumnFacets?: boolean`. When `true`, the column's header cells do not contribute to its content-based width, so a long header label truncates instead of widening the column.
+- Static sizing is all or nothing. If any column or row facet uses `"static"`, the viewmodel switches every other column and row facet to `{ strategy: "static", width: 1, unit: "fr" }`, and `viewModel.hasStaticStrategy` is `true`.
+- For content-sized columns, `GridConfig.columnAutosizingStrategyOnScroll` decides what happens while scrolling. With `"max-seen"`, the default, a column keeps the widest width seen so far and only grows. With `"dynamic"` it is re-measured every frame and may shrink.
 
-{ strategy: "clamped-width", minWidthInPx: 100, maxWidthInPx: 400 }
-
-{ strategy: "static", width: 120, unit: "px" }   // exactly 120px
-{ strategy: "static", width: 2, unit: "fr" }     // twice the share of a 1fr column
-```
-
-Every strategy accepts `excludeColumnFacets?: boolean`. When `true`, the column's header cells do not contribute to its content-based width, so a long header label truncates instead of widening the column.
-
-Static sizing is all or nothing. If any column or row facet uses `"static"`, the viewmodel switches every other column and row facet to `{ strategy: "static", width: 1, unit: "fr" }`, and `viewModel.hasStaticStrategy` is `true`.
-
-For content-sized columns, `GridConfig.columnAutosizingStrategyOnScroll` decides what happens while scrolling. With `"max-seen"`, the default, a column keeps the widest width seen so far and only grows. With `"dynamic"` it is re-measured every frame and may shrink.
+See the [column sizing example](../../examples/dist/column-sizing.ts) for sizing data columns, and the [row group tree header example](../../examples/dist/row-group-tree-header.ts) for sizing a row facet track.
 
 ## Metadata
 
-Metadata is data about the data: a column's min and max for heat bars, a per-cell quality flag, a row's share of its group total. It is up to the consumer to map metadata onto grid coordinates and to decide what to use it for. A cell renderer, for example, can read it to draw rich cells. Each `meta` value is a plain object whose keys are owned by your code.
+A grid with composite cells often needs more information than the value itself. For example:
+- a heat bar needs its column's min and max to scale the value
+- a cell might need a quality flag to show a warning icon
+- a row might need its share of the group total to draw a percentage bar
 
-Metadata can target six kinds of cells. All lookups live on `viewModel.metadata` and return the `meta` object or `undefined`.
+That extra information is metadata.
 
-| Target | Shared by | Lookup |
-|---|---|---|
-| Column-wide | every data cell in a column | `getValueColumnMeta(colIndex)` |
-| Row-wide | every data cell in a row | `getValueRowMeta(rowIndex)` |
-| Per cell | one data cell | `getValueCellMeta(colIndex, rowIndex)` |
-| Column facet | one column header cell | `getColumnFacetMeta(level, index)` |
-| Row facet | one row header cell | `getRowFacetMeta(level, index)` |
-| Header | one corner / axis label cell | `getHeaderMeta(axis, level)` |
+Metadata is not stored one to one with the data. It is a sparse list of entries, and each entry holds its own grid coordinates and a `meta` object. Cells without an entry have no metadata, and the lookup returns `undefined`. The table lists the six levels metadata can be attached at. Each layout example has one entry, for a grid with 4 data columns and 3 rows.
 
-Metadata is supplied through the `metadata` field of the params, on construction or on `updateData`:
+| Level | Scope | Example use case | Layout |
+|---|---|---|---|
+| Value column | every data cell in one column | the column's min and max, to scale a heat bar | `valueColumns: [{ colIndex: 2, meta: { min: 0, max: 1000 } }]` |
+| Value row | every data cell in one row | the row's share of its group total, for a percentage bar | `valueRows: [{ rowIndex: 1, meta: { shareOfGroup: 0.42 } }]` |
+| Value cell | one data cell | a quality flag, to show a warning icon | `valueCells: [{ colIndex: 1, rowIndex: 2, meta: { quality: "estimated" } }]` |
+| Column facet | one column header cell at a facet level | the unit of a Measure header | `columnFacets: [{ level: 1, index: 0, meta: { unit: "USD" } }]` |
+| Row facet | one row header cell at a facet level | a country flag on a Country header | `rowFacets: [{ level: 1, index: 2, meta: { flag: "DE" } }]` |
+| Header | one corner or axis label cell | a tooltip on the Quarter label | `headers: [{ axis: "column", level: 0, meta: { tooltip: "Fiscal quarters" } }]` |
 
-```ts
-// supply column-wide metadata
-const viewModel = new FlattenedDataViewModel({
-  data,
-  columnFacets,
-  metadata: {
-    valueColumns: [{ colIndex: 1, meta: { min: 0, max: 100 } }],
-  },
-});
+Coordinates are the viewmodel's own indexes. With pagination, a row or cell entry refers to `data[col][rowIndex]` in the loaded block, not to the source row.
 
-// a heat bar renderer for column 1 scales each value against that range
-const range = ctx.viewModel.metadata.getValueColumnMeta(ctx.colIndex);
-const width = range ? (value - range.min) / (range.max - range.min) : 0;
-```
+The viewmodel only stores metadata. It does not compute or interpret it. The glue code you write computes or fetches the metadata and passes it to the viewmodel in the `metadata` field of the params, on construction or on `updateData`. A renderer then reads it back through `viewModel.metadata`. If you use one of the grid's datamodels, you can give it a metadata plumber (`PivotMetadataPlumber` or `StandardMetadataPlumber`). The datamodel then computes the metadata along with the data and passes it to the viewmodel. For each entry type and its lookup method, see the JSDoc on [`ViewModelMetadata`](../../dist/renderer/types.d.ts).
 
-Coordinates use the viewmodel's own indexes. With pagination, a row-wide or per-cell entry refers to `data[col][rowIndex]`, not to the source row.
+TODO[doc] link the metadata example here once it is ready (after the renderer docs)
 
 ## MetaState
 
-`MetaState` is a namespaced key-value store attached to each viewmodel, at `viewModel.metaState`. Store anything in it and use it as a general-purpose store for the grid. Because one viewmodel instance lives for the lifetime of a grid, and `updateData` and `reset` leave `metaState` alone, the state survives every data refresh.
+Custom renderers (`cellRenderer`, `trackRenderer`, `headerRenderer`) run again on every draw, and cells are reused for other values as the grid scrolls. State that must outlive a draw, such as a column selection, can't live in the renderer or the cell.
 
-The namespace is typically the name of the component doing the storing, which keeps keys from colliding when several components share the store.
+Store it in `viewModel.metaState`. The viewmodel can be attached to several grids and outlives every draw, `updateData` and `reset`, so every grid showing it reads the same state.
 
-```ts
-// store
-viewModel.metaState.set("sort", "field", "revenue");
-viewModel.metaState.set("sort", "direction", "desc");
+`MetaState` is only a key-value store, grouped by namespace so different features don't collide. It has no reactivity: setting a value does not redraw the grid, so the code that changes the state also triggers the redraw.
 
-// read
-viewModel.metaState.get("sort");   // { field: "revenue", direction: "desc" }
+| Concept | Example | Meaning |
+|---|---|---|
+| Namespace | `"columnSelection"` | the feature that owns the state |
+| Key | `"cols"` | one piece of that feature's state |
+| Value | `[0, 2]` | anything, stored as is |
 
-// clear one key, or the whole namespace
-viewModel.metaState.clear("sort", "direction");
-viewModel.metaState.clear("sort");
-```
+For the API, see the JSDoc on [`MetaState`](../../dist/renderer/grid-data-viewmodel.d.ts). The [column sizing example](../../examples/dist/column-sizing.ts) keeps a column selection in `metaState` across the `updateData` calls that resize the columns.
 
 ## PivotDataViewModel
 
@@ -399,6 +325,7 @@ Pagination is not supported. All rows are loaded at once, so `totalRows` equals 
 // quarters over measures on the column axis, regions on the row axis
 columnFacets = [["Q1", "Q1", "Q2", "Q2"], ["revenue", "cost", "revenue", "cost"]]
 rowFacets    = [["Europe", "Asia"]]
+// one array per column, one value per row: [Europe, Asia]
 data = [
   [10, 30],   // Q1 revenue
   [ 4, 12],   // Q1 cost
@@ -406,6 +333,8 @@ data = [
   [ 8, 16],   // Q2 cost
 ]
 ```
+
+See the [simple pivot example](../../examples/dist/simple-pivot.ts) for this viewmodel rendered in a grid.
 
 ### Row facets
 
@@ -449,47 +378,21 @@ The layout draws it as:
 
 A slice returns these transposed, grouped per row: `rowFacets[rowIndex][level]`. Rows 0 to 2 of the example come back as `[["NA", "USA", "SF"], ["NA", "USA", "NY"], ["NA", "USA", "Seattle"]]`.
 
-### Wiring pattern
-
-A pivot datamodel's `getViewModelData()` returns `PivotDataViewModelParams`. Pass it to the constructor on first load, then to `updateData` on every later change.
-
-```ts
-import { PivotDataViewModel } from "@superplot/grid/renderer";
-
-// first load
-const params = await pivotDataModel.getViewModelData(pivotConfig);
-let viewModel = new PivotDataViewModel(params);
-grid.data = viewModel;
-grid.draw();
-
-// OR, instead of the above: start blank while the fetch is in flight, then fill it
-viewModel = PivotDataViewModel.createBlank({ options });
-grid.data = viewModel;
-grid.draw();                         // shows the loading surface
-
-// on a config change: update in place
-const newParams = await pivotDataModel.getViewModelData(newConfig);
-viewModel.updateData(newParams);
-grid.data = viewModel;
-grid.draw();
-```
-
 ## FlattenedDataViewModel
 
-The viewmodel for plain tables, grouped-row grids and tree grids. Created from `FlattenedDataViewModelParams`.
+The viewmodel for plain tables, grouped-row grids and tree grids. Created from `FlattenedDataViewModelParams`. All three are called flat tables in these docs.
 
 ### What it adds and why
 
-A pivot is fetched whole. A flat table can have millions of rows that arrive page by page, and its rows can nest to different depths with their own expand and collapse state. The viewmodel has to track that per-row state cheaply, because it sits in the render path and is read on every scroll frame.
+A flat table can have millions of rows that arrive page by page, and its rows can nest to different depths with their own expand and collapse state. The viewmodel has to track that per-row state cheaply across pages, because it sits in the render path and is read on every scroll frame.
 
 On top of the base class:
 
-- **Row facet**. A single list of group labels, one per row.
+- **Row facet**. A single list of group labels, one per row, each with a depth. The renderer can show the depth as indentation to draw the hierarchy.
 - **Row metadata**. A packed `Uint8Array` holding depth, leaf and expanded state per row.
-- **Expand and collapse methods**. They flip the expanded state of a row.
-- **Pagination**, through `totalRows` and `offsetTop`.
+- **Expand and collapse methods**. They flip the expanded state of a row already loaded. Fetching a group's children from the server is glue code's job. If a datamodel is used, it has ready-made `expand` and `collapse` functions for this.
+- **Pagination**. See [Pagination](#pagination).
 
-A plain table uses none of the row state: it is `data` plus `columnFacets`, and `numRowFacetLevels` is 0.
 
 ### Row facet and row metadata
 
@@ -556,80 +459,30 @@ rowMeta = new Uint8Array([
 
 The two data rows have `null` in `rowFacet`. Their values appear in the data columns instead of the group column. When the params come from the standard table datamodel, a group row carries the aggregate in measure columns and `null` in the other columns, which is why Product is blank on the group rows.
 
-### Packed Uint8Array
-
-Each row's metadata is one byte, not an object. That avoids creating millions of small objects on every update, which would put pressure on the garbage collector and slow rendering down.
-
-Bit layout:
-
-- bits 7-4: `depth`, up to 15 nesting levels
-- bit 3: `isLeaf`
-- bit 2: `isExpanded`
-
-```ts
-import { createRowMeta } from "@superplot/grid/renderer";
-
-createRowMeta(0, false, true);    // depth 0, group, expanded    0b0000_0100 = 4
-createRowMeta(1, true,  false);   // depth 1, leaf               0b0001_1000 = 24
-createRowMeta(2, false, false);   // depth 2, group, collapsed   0b0010_0000 = 32
-```
-
-A slice unpacks these bytes into `{ depth, isLeaf, isExpanded }` objects for the rows it returns. The slice only covers the visible rows, so the unpacking is cheap.
+See the [row group tree header example](../../examples/dist/row-group-tree-header.ts) for groups whose deepest level is the leaf, the [grouped row table example](../../examples/dist/grouped-row-table.ts) for records under groups with expand and collapse, and the [tree table example](../../examples/dist/tree-table.ts) for a hierarchy of uneven depth.
 
 ### expand / collapse / toggleExpand
 
-```ts
-expand(rowIndex: number): void
-collapse(rowIndex: number): void
-toggleExpand(rowIndex: number): void
-```
+`expand`, `collapse` and `toggleExpand` take a row index and set, clear or flip that row's expanded state. They don't add or remove children from `data`, so they're useful only when the rows themselves don't change.
 
-These set, clear or flip the expanded bit of one row. They change only the row's own state. Children are neither added to nor removed from `data`. Any real fetching or removing has to be done by glue code, and by the datamodel if one is in use, which then passes the resulting rows through `updateData`.
+To expand or collapse a group:
 
-The usual flow when a datamodel is in use does not call these methods at all, because the expanded state arrives with the new rows:
+1. The user clicks the chevron that a facet renderer draws on a group row.
+2. The renderer reads the row's group path from `dataCtx.path`.
+3. Get the new rows with the group's children added or removed. Without a datamodel, your own code builds or fetches them. With a datamodel, the datamodel does it and returns params with `isExpanded` already set:
+   ```ts
+   const params = await dataModel.expand(dataCtx.path);   // or dataModel.collapse(dataCtx.path)
+   ```
+4. Update the viewmodel's data and redraw the grid.
 
-1. The user clicks the chevron of a group row.
-2. Glue code gets the row's group path and calls `dataModel.expand(path)` or `dataModel.collapse(path)`.
-3. The datamodel fetches or drops the children and returns new `FlattenedDataViewModelParams`, with the row's `isExpanded` already set in `rowMeta`.
-4. Glue code calls `viewModel.updateData(newParams)`, assigns `grid.data = viewModel` and draws.
+- Glue code that expands a row from outside a renderer, for example from a toolbar button or a keyboard shortcut, gets the path with `viewModel.getSelectPath(rowIndex)`. The row's ancestor group rows have to be among the loaded rows, otherwise the path comes back incomplete.
 
-Call the methods yourself when you manage the rows without a datamodel and want to flip a row's state on rows you already hold.
-
-The group path comes from `getSelectPath(rowIndex)`, or from `FacetDataContext.path` inside a facet renderer. The row's ancestor group rows have to be among the loaded rows, otherwise the path comes back incomplete.
+See the [grouped row table example](../../examples/dist/grouped-row-table.ts) for expand and collapse without a datamodel, per group and for all groups from the header.
 
 ### Pagination
 
-The source may have a million rows while only a few thousand are loaded into `data`. Two fields place the loaded block inside the full scroll space:
+The viewmodel supports pagination by tracking where its rows sit in the source, through a few pagination fields documented in the API reference. It holds only one contiguous block of rows. Which pages are fetched, kept or evicted is handled by the datamodel, or by your own code without one.
 
-- `totalRows` is the total number of rows in the source. The renderer uses it for the scroll height, `totalRows × rowHeight`, so the scrollbar represents the whole dataset.
-- `offsetTop` is the number of source rows before the loaded block. The renderer uses `offsetTop × rowHeight` as top padding so the loaded rows sit at the right scroll position.
+When the user scrolls to rows that aren't loaded, the grid tells glue code which rows are missing. Glue code gets them from the datamodel or its own code and updates the viewmodel's data.
 
-The viewmodel holds one contiguous block of rows around the current viewport. A datamodel may keep every fetched page in memory, for example pages 1, 3 and 4 with page 2 missing, but the viewmodel only receives pages that are contiguous: page 1 when the viewport is inside page 1, pages 3 and 4 when the viewport is inside those two.
-
-A 1000-row source with 100 rows per page, viewport inside pages 3 and 4:
-
-```
-columnFacets = [["name", "age"]]
-data         = [[...200 names], [...200 ages]]
-numCols      = 2
-numRows      = 200    // pages 3 and 4 are loaded
-offsetTop    = 200    // pages 1 and 2 (source rows 0-199) come before the loaded block
-totalRows    = 1000   // source size, drives the scrollbar
-```
-
-`data[col][0]` is source row 200 and `data[col][199]` is source row 399. In general, source row `r` is at `data[col][r - offsetTop]` when `offsetTop <= r < offsetTop + numRows`.
-
-Params for a few situations:
-
-```ts
-// first page, user at the top
-{ totalRows: 1_000_000, offsetTop: 0, data: /* 10,000 rows */ }
-
-// user scrolled down to the fifth page
-{ totalRows: 1_000_000, offsetTop: 40_000, data: /* 10,000 rows */ }
-
-// everything fits in one block: no pagination
-{ totalRows: 500, offsetTop: 0, data: /* 500 rows */ }
-```
-
-When `totalRows` is omitted it defaults to `numRows`, and `offsetTop` defaults to `0`. Detecting that the rows on screen are not loaded is the layout's job, not the viewmodel's, and is covered with the grid.
+TODO[doc] link the pagination section in grid.md once pagination moves there

@@ -26,11 +26,18 @@ interface ResolvedOptions {
 
 /**
  * Events a consumer can subscribe to with `register`, keyed by event name.
- * `viewportDataChange` fires, debounced, when the range requested through `getViewportData` differs from the previous one,
- * with the new `DataViewport`.
- * Use it for work that should follow the visible range, such as expanding or decorating the rows that just scrolled into view.
  */
 export interface ViewModelCallbacks {
+  /**
+   * Fires with the new `DataViewport` after a `getViewportData` call whose range differs from the previous one.
+   * Debounced by 50ms, so a fast scroll fires once at the end instead of once per frame. A call with
+   * `{ peek: true }` never fires it. The first `getViewportData` after `updateData` always fires it, since new
+   * data may sit behind the same range.
+   *
+   * Use it for work that should follow the visible range on rows that are already loaded, such as expanding or
+   * decorating the rows that just scrolled into view, or fetching extra detail for them. It does not report rows
+   * that are missing; the grid's `viewDataEmpty` event does that.
+   */
   viewportDataChange: (viewport: DataViewport) => void;
 }
 
@@ -45,14 +52,15 @@ export interface ViewModelInitParams {
 }
 
 /**
- * Namespaced key-value store attached to the viewmodel. Persists across data updates and any lifecycle changes in the grid -
- * use it as a general-purpose grid store. The namespace is typically the calling component's name, preventing key collisions
- * when multiple components store state in the same metaState instance.
+ * Key-value store on the viewmodel for view state that must outlive a draw, such as a column selection read by a
+ * custom renderer. Values are grouped by namespace so different features don't collide. It survives every draw,
+ * `updateData` and `reset`, and every grid showing the viewmodel reads the same state. It has no reactivity:
+ * setting a value does not redraw the grid.
  *
  * @example
  * ```ts
- * viewModel.metaState.set("sort", "field", "revenue");
- * viewModel.metaState.get("sort")?.field;   // "revenue", still there after updateData
+ * viewModel.metaState.set("columnSelection", "cols", [0, 2]);
+ * viewModel.metaState.get("columnSelection")?.cols;   // [0, 2], still there after updateData
  * ```
  */
 export class MetaState {
@@ -88,7 +96,7 @@ export class MetaState {
 
 // TODO pagination offsettop etc supported only for flat table not for pivot,
 /**
- * Bridge between the datamodel and the renderer. Stores column-major data arrays (`data[col][row]`), column facets, and rendering configuration (VTrackDefs, FacetDefs). The renderer calls `getViewportData()` each render cycle to get a slice of the visible data based on the viewport.
+ * Holds a contiguous block of render-ready data and view config. Stores column-major data arrays (`data[col][row]`), column facets, and rendering configuration (VTrackDefs, FacetDefs). The renderer calls `getViewportData()` each render cycle to get a slice of the visible data based on the viewport.
  *
  * This is an abstract class that holds the functionality common to every viewmodel. It handles
  * - column axis (the data arrays, column facets and their sizing and rendering configuration)
@@ -97,7 +105,7 @@ export class MetaState {
  * - base data slicing
  * - event registration and firing with debounce
  *
- * `numRows` / `numCols` are the dimensions of the loaded `data[][]` arrays. `totalRows` and `offsetTop` place the loaded rows inside the full source when a flat table is paginated; for a pivot `totalRows = numRows` and `offsetTop = 0` always. Metadata, data about the data such as a column's min/max, is supplied through the params and read through `viewModel.metadata`.
+ * `numRows` / `numCols` are the dimensions of the loaded `data[][]` arrays (the data the viewmodel holds; the source may hold a lot more). `totalRows` and `offsetTop` place the loaded rows inside the full source when a flat table is paginated; for a pivot `totalRows = numRows` and `offsetTop = 0` always.
  * @see [Data layout](../../docs/reference/viewmodel.md#data-layout)
  * @see [Pagination](../../docs/reference/viewmodel.md#pagination)
  * @see [Metadata](../../docs/reference/viewmodel.md#metadata)
@@ -119,7 +127,36 @@ export abstract class GridDataViewModel {
   #rawOptions: GridDataViewModelOptions | undefined;
   #resolvedOptions!: ResolvedOptions;
   #dataLoaded = true;
+  /**
+   * Definitions of the source fields behind the data, as opposed to the cells themselves. The grid does not read it.
+   *
+   * - In a flat table, the data columns are taken from these fields, but the list can hold fields that are not shown, and its order need not match the columns.
+   * - In a pivot, it holds the dimension and measure fields from before pivoting. A data column combines dimension values with a measure, so no single field matches a data column.
+   *
+   * Glue code sets it through the `schema` params, usually with the same fields it gave the datamodel. The built-in datamodels do not include it in the params they return.
+   *
+   * Look a field up by its name, not by its position, for example by matching a column facet label or a `groupSchema` entry. Use it to decide per-field behavior, such as which kind of filter to offer for a column.
+   *
+   * ```ts
+   * // Flat table: three source fields, two of them shown as columns
+   * schema       = [{ name: "region", type: "dimension" }, { name: "revenue", type: "measure" }, { name: "units", type: "measure" }]
+   * columnFacets = [["units", "region"]]
+   * data         = [[120, 105], ["Europe", "Asia"]]
+   *
+   * // the field behind column 0, found by its facet label
+   * const field = viewModel.schema!.find((f) => f.name === viewModel.columnFacets[0][0]);   // units, a measure
+   *
+   * // Pivot: region on rows, quarter on columns, revenue as the values
+   * schema       = [{ name: "region", type: "dimension" }, { name: "quarter", type: "dimension" }, { name: "revenue", type: "measure" }]
+   * rowFacets    = [["Europe", "Asia"]]
+   * columnFacets = [["Q1", "Q2", "Q3", "Q4"]]
+   * data         = [[10, 30], [20, 40], [15, 35], [25, 45]]
+   *
+   * // 3 fields, 4 data columns: every column is quarter = Qn combined with revenue, so no field matches a column by position
+   * ```
+   */
   schema?: DataSchema[];
+  /** MetaState container for this viewmodel instance. See [`MetaState`](/docs/api-references/type-references#metastate). */
   readonly metaState: MetaState = new MetaState();
   metadata: ViewModelMetadata;
 
@@ -510,10 +547,10 @@ export abstract class GridDataViewModel {
   abstract getSlice(x0: number, y0: number, x1: number, y1: number): BaseSliceResult;
 
   /**
-   * Returns the data slice for the viewport identified by `x0`-`x1` (columns) and `y0`-`y1` (rows). This is the method consumers of the viewmodel should use; the renderer calls it each render cycle. Returns a [`BaseSliceResult`](/docs/api-references/type-references#basesliceresult) for the visible range and fires a debounced `viewportDataChange` callback when the viewport changes.
+   * Returns the data slice for columns `x0` to `x1 - 1` and rows `y0` to `y1 - 1`, as a [`BaseSliceResult`](/docs/api-references/type-references#basesliceresult). The renderer calls it on every render cycle with the visible range, and a debounced `viewportDataChange` fires when the range changes. Glue code does not need to call it. A renderer that reads cells other than its own passes `{ peek: true }`.
    *
    * The result is cut to the requested range and indexed relative to it, so `data[0][0]` is the cell at `x0`, `y0`. Two things differ from how the viewmodel stores them:
-   * - Facets are transposed. The viewmodel stores `columnFacets[level][colIndex]`; the result has `columnFacets[colIndex][level]`, one array per column holding its value at every level. Row facets come back the same way for a pivot, `rowFacets[rowIndex][level]`. For a flat table `rowFacets` is a plain list with one label per row, and `rowMeta` is unpacked from bytes into `{ depth, isLeaf, isExpanded }` objects.
+   * - Facets are transposed. The viewmodel stores `columnFacets[level][colIndex]`; the result has `columnFacets[colIndex][level]`, one array per column holding its value at every level. Row facets come back the same way for a pivot, `rowFacets[rowIndex][level]`. For a flat table `rowFacets` is a plain list with one label per row, and `rowMeta` is unpacked from bytes into `{ depth, isLeaf, isExpanded }` objects. Without row facets `rowFacets` is an empty array, and so is `rowMeta` for a flat table without row metadata.
    * - `numRows` / `numCols` are the totals of the viewmodel, while `sliceNumRows` / `sliceNumCols` are the size of the result.
    *
    * Example - a viewmodel with two header levels, four columns and three rows:
@@ -530,7 +567,7 @@ export abstract class GridDataViewModel {
    * //   rowFacets: ...                                       // per subclass, see above
    * // }
    * ```
-   * When the range is empty, `data` and `columnFacets` are absent.
+   * When both dimensions are empty (`x0 === x1` and `y0 === y1`), `data` and `columnFacets` are absent.
    * @param x0 - Start column index (inclusive).
    * @param y0 - Start row index (inclusive).
    * @param x1 - End column index (exclusive).
@@ -565,6 +602,15 @@ export abstract class GridDataViewModel {
 
   /**
    * Registers a callback for viewmodel events (e.g. `"viewportDataChange"`).
+   *
+   * Example:
+   * ```ts
+   * const unsubscribe = viewModel.register("viewportDataChange", ({ x0, y0, x1, y1 }) => {
+   *   // columns x0 to x1 - 1 and rows y0 to y1 - 1 are now in view
+   * });
+   *
+   * unsubscribe();
+   * ```
    * @param name - The event name.
    * @param callback - The callback function.
    * @returns An unsubscribe function that removes the callback.

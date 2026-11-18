@@ -38,6 +38,8 @@ A formatter can be set at three places. The most specific one wins.
 | `FacetDef.valueFormatter` on a column facet level | every column under that level. When several levels define one, the deepest level wins |
 | a matching rule, `prop({ valueFormatter })` | the data cells the rule matches, in place of the column's formatter |
 
+See the [value formatter levels example](../../examples/dist/value-formatter-levels.ts) to switch each of the three on and off.
+
 A grid-wide default therefore goes on the deepest column facet level, and a column's own formatter takes precedence over it:
 
 ```ts

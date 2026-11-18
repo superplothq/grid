@@ -5,7 +5,7 @@ module.exports = {
     semi: ["error", "always"],
     "object-curly-spacing": ["warn", "always"],
   },
-  ignorePatterns: ["dist/**"],
+  ignorePatterns: ["dist/**", "examples/dist/**"],
   overrides: [
     {
       files: ["**/*.test.ts"],

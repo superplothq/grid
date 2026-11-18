@@ -6,7 +6,6 @@
     "packages/*"
   ],
   "scripts": {
-    "start": "bun --filter playground start",
     "playground:start": "bun --filter playground start",
     "grid:build": "bun --filter @superplot/grid build && bun --filter @superplot/react build",
     "web:start": "bun --filter web dev",

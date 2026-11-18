@@ -2,73 +2,69 @@
 
 A high-performance, headless JavaScript grid and pivot table. The core is fully framework-agnostic and exposes APIs for data modeling, viewmodel construction, and rendering, with React bindings provided on top.
 
-The engine follows a layered pipeline: **DataSource -> DataModel -> DataViewModel -> Renderer**. Data is stored and queried through DuckDB (WASM in the browser, native in Node.js), reshaped into pivot or flat-table view models, and handed to a renderer designed to be fast and simple to reason about.
-
 ## Links
 
 - Get started: https://superplot.dev/grid/docs
 - Documentation: https://superplot.dev/grid/docs
-- Live demos and samples: https://superplot.dev/grid/docs/samples
+- Samples: https://superplot.dev/grid/samples
 
 ## Packages
 
 This is a Bun workspace made up of the following packages:
 
-- **packages/grid** - Headless grid / pivot table core (TypeScript, DuckDB, SQL-based querying)
-- **packages/frameworks** - Framework bindings (React 18): `DataGrid`, `usePivotGrid`, `useFlatGrid`, `useDataSource`
-- **packages/web** - SuperPlot public site (Next.js, static export) that hosts `/grid/docs`
+- **packages/grid** (`@superplot/grid`, published to npm) - Headless grid / pivot table core (TypeScript, DuckDB, SQL-based querying). See [packages/grid/README.md](packages/grid/README.md).
+- **packages/frameworks** (`@superplot/react`, published to npm) - Framework bindings (React 18).
+- **packages/web** (private) - SuperPlot public site (Next.js, static export) that hosts superplot.dev. See [packages/web/README.md](packages/web/README.md).
+- **packages/playground** (private) - React app for developing features and triaging bugs against the grid.
+- **packages/samples** (private) - Grid samples shown on the docs site under `/grid/docs/samples`.
 
 ## Getting started
 
-Install dependencies from the repo root:
-
 ```bash
+# clone the repository
+
 bun install
-```
 
-Build the grid core (compiles TypeScript, builds CSS, and builds the React bindings):
+# Start the playground dev server on http://localhost:3000 (port set in packages/playground/webpack.config.js)
+bun run playground:start
 
-```bash
-bun run grid:build
-```
-
-Start the playground to explore samples during development:
-
-```bash
-bun run start
-```
-
-Run the public site (which serves the docs and demos locally):
-
-```bash
+# Start the web dev server on http://localhost:3334 (port set by the `dev` script in packages/web/package.json)
 bun run web:start
+
+# Build @superplot/grid, then @superplot/react (the React bindings build against the grid output)
+bun run grid:build
+
+# Delete packages/web/out, then build the static site into it
+bun run web:build
+
+# Run the `lint` script of every package that has one
+bun run lint
+
+# Run the `clean` script of every package that has one (deletes build output such as dist/)
+bun run clean
 ```
 
-## Common scripts
+## Package scripts
 
-Run from the repo root:
-
-| Script | What it does |
-| --- | --- |
-| `bun install` | Install all workspace dependencies |
-| `bun run grid:build` | Build the grid core, CSS, and React bindings |
-| `bun run start` | Start the playground app |
-| `bun run web:start` | Start the SuperPlot web site (docs + demos) |
-| `bun run web:build` | Build the web site (static export) |
-| `bun run lint` | Lint every workspace |
-| `bun run clean` | Remove build output across workspaces |
-
-Package-scoped scripts:
+Packages with a README list their scripts there. The scripts of the other packages:
 
 ```bash
-# Run grid unit tests
-bun --filter @superplot/grid test:unit
+# frameworks: compile to dist/, recompile on change, delete dist/, lint
+bun --filter @superplot/react build
+bun --filter @superplot/react watch
+bun --filter @superplot/react clean
+bun --filter @superplot/react lint
 
-# Lint the grid package and auto-fix
-bun --filter @superplot/grid lint --fix
+# playground: dev server, production build to dist/, delete dist/, lint
+bun --filter playground start
+bun --filter playground build
+bun --filter playground clean
+bun --filter playground lint
 
-# Type-check the samples package
+# samples: type-check, lint, delete .turbo/
 bun --filter samples types:check
+bun --filter samples lint
+bun --filter samples clean
 ```
 
 ## Learn more

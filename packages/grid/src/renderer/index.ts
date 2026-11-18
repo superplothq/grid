@@ -133,7 +133,7 @@ export default class Grid extends GridWithEvents {
   #renderCount = 0;
   #highlights: Map<string, [fromRow: number, fromCol: number, toRow: number, toCol: number]> = new Map();
   #ruleStore: MatchingRuleStore;
-  #scheduleDrawPending = false;
+  #scheduledFrame: number | null = null;
   #mountPoint: HTMLElement;
   #loadingEl: HTMLElement | undefined;
 
@@ -377,12 +377,8 @@ export default class Grid extends GridWithEvents {
   // TODO[beforeRelease] usage pattern
   /** Schedules a draw on the next animation frame. Multiple calls before the frame fires are coalesced into a single render. */
   scheduleDraw(): void {
-    if (this.#scheduleDrawPending) return;
-    this.#scheduleDrawPending = true;
-    requestAnimationFrame(() => {
-      this.#scheduleDrawPending = false;
-      this.draw();
-    });
+    if (this.#scheduledFrame !== null) return;
+    this.#scheduledFrame = requestAnimationFrame(() => this.draw());
   }
 
   /** Creates a [Matching](/docs/renderer/match-all) builder that targets facet cells matching the predicate. Chain `.matchAll()` to add more predicates, then `.style()` or `.prop()` to apply effects. */
@@ -390,8 +386,12 @@ export default class Grid extends GridWithEvents {
     return new Matching(this.#ruleStore, [{ type: "facet", predicate }]);
   }
 
-  /** Triggers a synchronous render cycle: calculates the viewport, fetches the data slice, renders cells, auto-sizes columns, and emits `renderComplete`. Throws if `data` has not been set. When the viewmodel is blank (`isDataLoaded()` is `false`), nothing is rendered - the grid emits `viewDataEmpty` with reason `no-data` and returns, leaving the consumer to fetch data or show its own empty state. */
+  /** Triggers a synchronous render cycle: calculates the viewport, fetches the data slice, renders cells, auto-sizes columns, and emits `renderComplete`. Throws if `data` has not been set. When the viewmodel is blank (`isDataLoaded()` is `false`), nothing is rendered - the grid emits `viewDataEmpty` with reason `no-data` and returns, leaving the consumer to fetch data or show its own empty state. Cancels a draw pending from `scheduleDraw`, since this draw already shows the latest state. */
   draw(): void {
+    if (this.#scheduledFrame !== null) {
+      cancelAnimationFrame(this.#scheduledFrame);
+      this.#scheduledFrame = null;
+    }
     if (!this.#data) throw new Error("Data is not set!");
 
     if (!this.#data.isDataLoaded()) {
@@ -507,25 +507,25 @@ export default class Grid extends GridWithEvents {
     this.#layout.viewModelProposal({ highlights: highlightsArray });
   }
 
-  /** Highlights a single cell by its data row and column index. Returns `[hash, unsub]` where `hash` identifies the highlight and `unsub()` removes it. Returns `null` if the cell is already highlighted. Emits `highlightAdded`; calling `unsub()` emits `highlightRemoved`. */
+  /** Highlights a single cell by its data row and column index. Returns `[hash, unsub]` where `hash` identifies the highlight and `unsub()` removes it. Returns `null` if the cell is already highlighted. Emits `highlightAdded`; calling `unsub()` emits `highlightRemoved`. The draw is scheduled for the next animation frame, so several highlight changes in one event handler draw once. */
   highlightCellByDataIndex(row: number, col: number): HighlightResult {
     const result = this.#resolveConflictsAndAddHighlight(row, col, row, col);
     if (result.isDuplicate) return null;
 
     this.#syncHighlightsToLayout();
-    this.draw();
+    this.scheduleDraw();
     this.#raiseHighlightEvents(result);
 
     return [result.hash, () => {
       if (!this.#highlights.has(result.id)) return;
       this.#highlights.delete(result.id);
       this.#syncHighlightsToLayout();
-      this.draw();
+      this.scheduleDraw();
       this.#raiseHighlightEvents({ removed: result.added, added: [] });
     }];
   }
 
-  /** Highlights a rectangular range of cells. Coordinates are normalized (min/max) internally. A range highlight clears all previous highlights. Returns `[hash, unsub]` or `null` if already highlighted. */
+  /** Highlights a rectangular range of cells. Coordinates are normalized (min/max) internally. A range highlight clears all previous highlights. Returns `[hash, unsub]` or `null` if already highlighted. The draw is scheduled for the next animation frame, so several highlight changes in one event handler draw once. */
   highlightRangeByDataIndex(fromRow: number, fromCol: number, toRow: number, toCol: number): HighlightResult {
     // Normalize to ensure from <= to
     const normFromRow = Math.min(fromRow, toRow);
@@ -537,50 +537,50 @@ export default class Grid extends GridWithEvents {
     if (result.isDuplicate) return null;
 
     this.#syncHighlightsToLayout();
-    this.draw();
+    this.scheduleDraw();
     this.#raiseHighlightEvents(result);
 
     return [result.hash, () => {
       if (!this.#highlights.has(result.id)) return;
       this.#highlights.delete(result.id);
       this.#syncHighlightsToLayout();
-      this.draw();
+      this.scheduleDraw();
       this.#raiseHighlightEvents({ removed: result.added, added: [] });
     }];
   }
 
-  /** Highlights an entire column by its data index (all rows from 0 to Infinity). Column highlights accumulate; adding a non-column highlight clears them. Returns `[hash, unsub]` or `null` if already highlighted. */
+  /** Highlights an entire column by its data index (all rows from 0 to Infinity). Column highlights accumulate; adding a non-column highlight clears them. Returns `[hash, unsub]` or `null` if already highlighted. The draw is scheduled for the next animation frame, so several highlight changes in one event handler draw once. */
   highlightColumnByDataIndex(colIndex: number): HighlightResult {
     const result = this.#resolveConflictsAndAddHighlight(0, colIndex, Infinity, colIndex);
     if (result.isDuplicate) return null;
 
     this.#syncHighlightsToLayout();
-    this.draw();
+    this.scheduleDraw();
     this.#raiseHighlightEvents(result);
 
     return [result.hash, () => {
       if (!this.#highlights.has(result.id)) return;
       this.#highlights.delete(result.id);
       this.#syncHighlightsToLayout();
-      this.draw();
+      this.scheduleDraw();
       this.#raiseHighlightEvents({ removed: result.added, added: [] });
     }];
   }
 
-  /** Highlights an entire row by its data index (all columns from 0 to Infinity). Row highlights accumulate; adding a non-row highlight clears them. Returns `[hash, unsub]` or `null` if already highlighted. */
+  /** Highlights an entire row by its data index (all columns from 0 to Infinity). Row highlights accumulate; adding a non-row highlight clears them. Returns `[hash, unsub]` or `null` if already highlighted. The draw is scheduled for the next animation frame, so several highlight changes in one event handler draw once. */
   highlightRowByDataIndex(rowIndex: number): HighlightResult {
     const result = this.#resolveConflictsAndAddHighlight(rowIndex, 0, rowIndex, Infinity);
     if (result.isDuplicate) return null;
 
     this.#syncHighlightsToLayout();
-    this.draw();
+    this.scheduleDraw();
     this.#raiseHighlightEvents(result);
 
     return [result.hash, () => {
       if (!this.#highlights.has(result.id)) return;
       this.#highlights.delete(result.id);
       this.#syncHighlightsToLayout();
-      this.draw();
+      this.scheduleDraw();
       this.#raiseHighlightEvents({ removed: result.added, added: [] });
     }];
   }
@@ -595,10 +595,10 @@ export default class Grid extends GridWithEvents {
     }
   }
 
-  /** Removes all active cell/row/column/range highlights and triggers a re-render. */
+  /** Removes all active cell/row/column/range highlights and schedules a draw. */
   clearAllHighlights(): void {
     this.#highlights.clear();
     this.#syncHighlightsToLayout();
-    this.draw();
+    this.scheduleDraw();
   }
 }

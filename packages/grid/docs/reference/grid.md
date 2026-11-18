@@ -178,7 +178,7 @@ The grid's container carries `data-grid-id`, unique per grid instance, so a styl
 
 ## Highlights
 
-A highlight marks a cell, a row, a column or a rectangular range of data cells. Each call draws and returns a handle, or `null` when the same highlight already exists.
+A highlight marks a cell, a row, a column or a rectangular range of data cells. Each call schedules a draw for the next animation frame and returns a handle, or `null` when the same highlight already exists.
 
 ```ts
 const result = grid.highlightRowByDataIndex(12);

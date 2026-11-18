@@ -1,44 +1,39 @@
 import type { Metadata } from 'next';
+import { DocsBody, DocsDescription, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/docs/page';
+import { Card, Cards } from 'fumadocs-ui/components/card';
 import { JsonLd } from '@/components/seo/JsonLd';
-import { PlaceholderContent } from '@/components/site/PlaceholderContent';
-import { RouteHero } from '@/components/site/RouteHero';
-import { demoUseCases } from '@/lib/home-content';
+import { examples } from '@/lib/generated/examples';
 import { gridBasePath, gridSamplesPath, siteUrl } from '@/lib/site-config';
 
 export const metadata: Metadata = {
   title: 'Samples',
-  description: 'A catalog of SuperPlot grid samples: pivot tables, grouped tables, tree tables, and interaction patterns.',
+  description: 'Runnable SuperPlot grid samples, each showing one grid capability.',
   alternates: { canonical: `${siteUrl}${gridSamplesPath}` },
 };
 
 export default function SamplesPage() {
   return (
-    <main>
+    <DocsPage>
       <JsonLd
         breadcrumbs={[
           { name: 'Grid', path: gridBasePath },
           { name: 'Samples', path: gridSamplesPath },
         ]}
       />
-      <RouteHero
-        title="Samples"
-        lead="Runnable sample configurations for every grid capability, from minimal flat tables to deep pivot layouts."
-      />
-      <section className="section">
-        <PlaceholderContent>
-          <p>
-            The sample catalog is being prepared for a later content iteration. It will index
-            runnable samples by capability, mirroring the demo use cases below.
-          </p>
-          <ul>
-            {demoUseCases.map((demo) => (
-              <li key={demo.key}>
-                {demo.label}: {demo.summary}
-              </li>
-            ))}
-          </ul>
-        </PlaceholderContent>
-      </section>
-    </main>
+      <DocsTitle>Samples</DocsTitle>
+      <DocsDescription>Runnable samples, each showing one grid capability.</DocsDescription>
+      <DocsBody>
+        <Cards>
+          {examples.map((example) => (
+            <Card
+              key={example.id}
+              title={example.title}
+              description={example.description}
+              href={`${gridSamplesPath}/${example.id}`}
+            />
+          ))}
+        </Cards>
+      </DocsBody>
+    </DocsPage>
   );
 }

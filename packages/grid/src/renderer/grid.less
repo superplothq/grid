@@ -205,8 +205,8 @@
 
   &.highlight-overlay {
     pointer-events: none;
-    background: rgba(59, 130, 246, 0.08);
-    border: 2px solid #3b82f6;
+    background: color-mix(in srgb, var(--highlight-base-color) 8%, transparent);
+    border: 2px solid var(--highlight-base-color);
     z-index: 5;
     position: relative;
     box-sizing: border-box;

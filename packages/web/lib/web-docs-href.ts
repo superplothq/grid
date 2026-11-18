@@ -1,4 +1,5 @@
 import { referenceDocPages } from "./reference-docs";
+import { gridSamplesPath } from "./site-config";
 
 // Docs pages ported from the standalone docs site (and the JSDoc embedded in grid
 // source that the type-table/class-outline generators pull in) use root-absolute
@@ -10,6 +11,8 @@ import { referenceDocPages } from "./reference-docs";
 // `../../docs/reference/viewmodel.md#lifecycle` in a JSDoc `@see`) resolve to the docs page that
 // includes that file, keeping the anchor. A file no page includes is left as is.
 export function toWebDocsHref(href: string): string {
+  const example = /(?:^|\/)examples\/(?:dist\/)?([^/]+)\.ts$/.exec(href);
+  if (example) return `${gridSamplesPath}/${example[1]}`;
   const reference = /(?:^|\/)([^/]+\.md)(#.*)?$/.exec(href);
   if (reference) {
     const page = referenceDocPages().get(reference[1]);
