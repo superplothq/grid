@@ -3,26 +3,26 @@
  *
  * Select columns by clicking their headers, then switch them to a static or clamped-width size.
  *
- * - A column's width comes from `colSize` on its `VTrackDef`. This example applies
- *   `{ strategy: "static", width: 2, unit: "fr" }` or
- *   `{ strategy: "clamped-width", minWidthInPx: 60, maxWidthInPx: 90 }` to the selected columns. The
- *   clamped width is narrower than "North America", so the Region column cuts it off.
- * - Static sizing is all or nothing. Once one column is static, every other column becomes
- *   `{ strategy: "static", width: 1, unit: "fr" }`, including columns set to clamped-width.
- * - The column headers are drawn by a `trackRenderer` on `facetDefs.col[0]`. It handles the clicks and draws
- *   the selected state. Click selects one column, Ctrl or Cmd click adds or removes one, and Shift click
- *   selects a range.
- * - The selection is stored in `viewModel.metaState`, so it survives the `updateData` calls that change the size.
+ * The table shows sales reps with their region, revenue and cost. A click on a column header selects that column.
+ * Ctrl or Cmd click adds or removes one column. Shift click selects a range. The selected headers and columns show
+ * in a green accent color.
+ *
+ * Three buttons are above the table. "Static 2fr" makes each selected column two times as wide as each other
+ * column. "Clamped 60-90px" keeps the selected columns between 60 and 90 pixels wide, so the Region column cuts off
+ * "North America". A clamped width has no effect while any column is static. "Reset" puts all columns back to their
+ * default width and clears the selection. A line next to the buttons tells the result of each action.
  */
 import Grid, { FlattenedDataViewModel } from "@superplot/grid/renderer";
 import type { ColAutoSizeConfig, FacetCellRenderer, FacetData, VTrackDef } from "@superplot/grid/renderer";
 
-// The grid draws its column highlight in the theme's `--highlight-base-color`. Filling the selected header with
-// the same variable makes the header and the highlighted column read as one block, whatever color the theme
-// sets. Black text has more contrast than white on both greens this example uses.
+// The selected header and the highlighted column must look like one block in each theme. The
+// grid draws its column highlight in the theme token `--highlight-base-color`, so the header fill uses the same
+// token. Black text has more contrast than white on both accent greens.
 const SELECTION_COLOR = "var(--highlight-base-color)";
 const SELECTION_TEXT = "#000000";
 
+// Hover, pressed and disabled feedback needs pseudo-classes. Inline styles cannot express them, so the
+// styles come from a style element.
 const BUTTON_STYLES = `
 .example-button { font: inherit; color: inherit; background: color-mix(in srgb, currentColor 8%, transparent); border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 4px; padding: 4px 10px; cursor: pointer; transition: background-color 120ms; }
 .example-button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 16%, transparent); }
@@ -35,9 +35,11 @@ const BUTTON_STYLES = `
 .example-button-group .example-button:last-child { border-radius: 0 4px 4px 0; }
 `;
 
+// The two size buttons apply these colSize values to the selected columns.
 const STATIC_2FR: ColAutoSizeConfig = { strategy: "static", width: 2, unit: "fr" };
 const CLAMPED: ColAutoSizeConfig = { strategy: "clamped-width", minWidthInPx: 60, maxWidthInPx: 90 };
 
+// The viewmodel takes data column by column, so each array is one column with one value for each rep.
 const columnFacets: FacetData = [["Name", "Region", "Revenue", "Cost"]];
 const names = columnFacets[0] as string[];
 
@@ -48,17 +50,20 @@ const data = [
   [3200, 2870, 4100, 1650, 3010, 2240, 1980, 3760],
 ];
 
+// Steps:
+// 1. Prepare a flat grid with three size buttons and a log line above it.
+// 2. Draw the column headers with a custom trackRenderer. It handles the selection clicks and shows the selected state.
+// 3. Keep the selection in metaState. The header renderer reads it on each draw, and its click handler changes it.
+// 4. Show the selected columns across the data cells with the grid's column highlight, in the accent color.
+// 5. On a size button click, set colSize in the vTrackDefs of the selected columns, update the viewmodel and redraw.
+// 6. On reset, clear the vTrackDefs, the selection and the highlights, then update the viewmodel and redraw.
 export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): () => void {
   const accent = options.theme === "dark" ? "#4ade80" : "#16a34a";
 
-  // The toolbar and the grid share the host element. The grid gets its own child element because it
-  // attaches a shadow root to the element it mounts on, and it takes the height left under the toolbar.
-  // Only layout properties are set on the host element, so its own size and border stay as they are.
+  // The grid attaches a shadow root to the element it mounts on. So the grid gets its own child element, and the
+  // toolbar stays outside the shadow root. The style element in the host element can then reach the buttons.
   Object.assign(el.style, { display: "flex", flexDirection: "column", gap: "8px", padding: "8px", boxSizing: "border-box" });
 
-  // The three actions sit in one button group, with the log line beside it. Hover and pressed feedback needs
-  // pseudo-classes, which inline styles cannot express, so the button styles come from a style element. The
-  // controls live outside the grid's shadow root, so a style element in the host element reaches them.
   const style = document.createElement("style");
   style.textContent = BUTTON_STYLES;
   const toolbar = document.createElement("div");
@@ -83,30 +88,31 @@ export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): ()
   mountPoint.style.cssText = "flex: 1; min-height: 0; border: 1px solid color-mix(in srgb, currentColor 15%, transparent);";
   el.append(style, toolbar, mountPoint);
 
-  // Theme tokens are CSS custom properties on the grid container, so overriding one there recolors the grid
-  // without a custom theme. The highlight color drives the column highlight, the hover tint and the header fill.
+  // The selection must show in a green accent color. The grid reads its theme tokens as CSS custom properties on
+  // the grid container. So one override there sets the column highlight, the hover tint and the header fill,
+  // without a custom theme.
   const grid = new Grid({ theme: options.theme }, mountPoint, "flat");
   grid.trackSurfaceContainer.style.setProperty("--highlight-base-color", accent);
 
-  // The selection is interaction state, so it lives in `metaState` on the long-lived viewmodel rather than in
-  // the data. `updateData` leaves `metaState` alone, so resizing columns does not lose the selection.
+  // The header renderer must show the selection on every draw, and its click handler changes the selection. The
+  // renderer is a grid-owned part, so the selection lives in metaState. updateData keeps metaState, so a size change
+  // does not lose the selection.
   const selected = (): number[] => viewModel.metaState.get("columnSelection")?.cols ?? [];
 
-  // The grid's column highlight marks the selected columns across the data cells. The selection in `metaState` is
-  // the only state, so the highlights are rebuilt from it on every change instead of being tracked one by one.
-  // Highlight calls schedule their draw for the next frame, so clearing and re-adding them costs a single draw.
-  // Another way is to keep the remover each `highlightColumnByDataIndex` call returns, and call it only for the
-  // column toggled out of the selection. That leaves other highlights in the grid alone, at the cost of tracking
-  // the removers.
+  // The selected columns must show across the data cells, not only in the header. The grid's column highlight meets
+  // this. The selection in metaState is the only state, so the highlights come from it again on each change. The
+  // grid draws highlight changes once in the next frame, so this costs one draw. Another way is to keep the remover
+  // that each highlight call returns. That leaves other highlights alone, but the example must then track the removers.
   function highlightSelection() {
     grid.clearAllHighlights();
     for (const col of selected()) grid.highlightColumnByDataIndex(col);
   }
 
-  // Clicking a header is a header concern, so the header's own renderer handles it. Header cells are reused
-  // across draws, so the handler is assigned rather than added, which replaces the previous one instead of
-  // stacking another. It listens on pointerdown because a redraw between press and release can swallow a click.
-  // The same renderer draws the selected state, so the header and the selection never disagree.
+  // The user selects columns with a click on their headers, and a selected header must look selected. The grid
+  // draws column header cells through the column facet's trackRenderer. So one custom trackRenderer handles the click
+  // and draws the selected state, and the header always agrees with the selection. The grid reuses header cells
+  // across draws, so the renderer assigns the handler and does not add one. The handler listens on pointerdown
+  // because a redraw between press and release can swallow a click.
   const headerRenderer: FacetCellRenderer = (label, dataCtx, ctx) => {
     const col = dataCtx.index;
     const isSelected = selected().includes(col);
@@ -141,8 +147,8 @@ export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): ()
   grid.data = viewModel;
   grid.draw();
 
-  // A size change is a config update on the same viewmodel: the selected columns get the new `colSize` in
-  // `vTrackDefs`, and the full array goes back through `updateData` with the same data before a redraw.
+  // The size buttons change the width of the selected columns. The grid reads the width of each data column from
+  // colSize in its vTrackDef. So a size change sends the new vTrackDefs through updateData, with the same data.
   const vTrackDefs: VTrackDef[] = data.map(() => ({}));
   function applySize(colSize: ColAutoSizeConfig | undefined) {
     for (const col of selected()) vTrackDefs[col] = colSize ? { colSize } : {};
@@ -151,8 +157,8 @@ export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): ()
     grid.draw();
   }
 
-  // The log spells out the all-or-nothing rule for static sizing, since its effect reaches columns that were
-  // not selected: other columns turn into 1fr, and a clamped width does not apply while any column is static.
+  // Static sizing also changes columns that the user did not select. When one column is static, the grid makes
+  // every other column static 1fr. So the log tells the user about the other columns.
   staticButton.addEventListener("click", () => {
     const cols = selected();
     if (!cols.length) return void (log.textContent = "Select a column first.");
@@ -160,6 +166,8 @@ export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): ()
     log.textContent = `${cols.map((c) => names[c]).join(", ")}: static 2fr. Every other column is now static 1fr.`;
   });
 
+  // A clamped width has no effect while any column is static, and the user must know why. The viewmodel tells
+  // through hasStaticStrategy whether any column is static, so the log reads it after the update.
   clampedButton.addEventListener("click", () => {
     const cols = selected();
     if (!cols.length) return void (log.textContent = "Select a column first.");
@@ -169,7 +177,8 @@ export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): ()
       : `${cols.map((c) => names[c]).join(", ")}: clamped-width 60-90px.`;
   });
 
-  // Reset puts every column back to the default size and clears the selection, header styles and highlights.
+  // Reset must also clear the selection. updateData keeps metaState, so reset clears the selection in metaState
+  // before the update. The header renderer then draws no selected headers.
   resetButton.addEventListener("click", () => {
     vTrackDefs.fill({});
     viewModel.metaState.clear("columnSelection");

@@ -12,7 +12,7 @@ const examplesDir = path.join(packageRoot, "examples");
 const outDir = path.join(examplesDir, "dist");
 const referenceDir = path.join(packageRoot, "docs/reference");
 const exampleLinkRe = /(?:^|\/)examples\/(?:dist\/)?([^/#]+)\.ts$/;
-const skipped = new Set(["dist", "tsconfig.json"]);
+const skipped = new Set(["dist", "tsconfig.json", "README.md"]);
 
 function collectReferences(exampleIds) {
   const references = new Map(exampleIds.map((id) => [id, []]));

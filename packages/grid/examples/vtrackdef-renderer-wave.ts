@@ -1,22 +1,23 @@
 /**
  * Column renderer wave
  *
- * Change the renderer of one column at a time through `vTrackDefs`, staggered into a wave.
+ * Change the renderer of one column at a time, staggered into a wave.
  *
- * `vTrackDefs` is indexed by column position, so a column is configured by its index. To change a
- * renderer at runtime, pass new `options.vTrackDefs` to `updateData` with the same data, assign the
- * viewmodel to `grid.data` again and draw.
+ * The table shows sales people with their region, revenue and cost. A button above the table starts the wave. Each
+ * column in turn gets two vertical bars, one on each side, that fade out over 1.25 seconds. Then the column goes
+ * back to its usual look. The columns start 200ms apart, so the bars move across the table from left to right.
  *
- * - Each column gets a highlight renderer that fades vertical lines on both sides of its cells over 1.25 seconds.
- * - After 1.25 seconds the column goes back to the default renderer, by setting its entry back to `{}`.
- * - Columns start 200ms apart, so the highlight moves across the grid as a wave.
+ * A line next to the button names the column that changed last. The button stays off until the wave ends.
  */
 import Grid, { FlattenedDataViewModel, textRenderer } from "@superplot/grid/renderer";
 import type { CellRenderer, FacetData, VTrackDef } from "@superplot/grid/renderer";
 
+// Each column shows the highlight for HIGHLIGHT_MS. The next column starts STAGGER_MS later.
 const HIGHLIGHT_MS = 1250;
 const STAGGER_MS = 200;
 
+// Hover, pressed and disabled feedback needs pseudo-classes. Inline styles cannot express them, so
+// the styles come from a style element.
 const BUTTON_STYLES = `
 .example-button { font: inherit; color: inherit; background: color-mix(in srgb, currentColor 8%, transparent); border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 4px; padding: 4px 10px; cursor: pointer; transition: background-color 120ms; }
 .example-button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 16%, transparent); }
@@ -24,6 +25,7 @@ const BUTTON_STYLES = `
 .example-button:disabled { opacity: 0.5; cursor: default; }
 `;
 
+// The data stays the same for the full wave. Only the renderers change.
 const columnFacets: FacetData = [["Name", "Region", "Revenue", "Cost"]];
 
 const data = [
@@ -33,13 +35,11 @@ const data = [
   [3200, 2870, 4100, 1650, 3010, 2240, 1980, 3760],
 ];
 
-// A renderer draws one cell, so the column-wide highlight is the same short animation on every cell of the
-// column. The shadows sit only on the left and right edges, so the stacked cells read as two vertical bars
-// down the column. The fade is a Web Animation on the cell, so the example needs no stylesheet of its own.
+// The full column must show two vertical bars. A cell renderer draws one cell, so each cell of the column runs the
+// same fade. The shadows are only on the left and right edges, so the stacked cells show as two bars.
 //
-// The grid redraws every highlighted column each time the next column starts, which runs this renderer
-// again. Starting the animation at a negative delay, measured from when the column started, keeps the fade
-// at the right point instead of flashing again from the beginning.
+// The fade must not start again in the middle. The grid runs the renderer again on each draw, and each new column
+// causes a draw. So the fade starts at a negative delay, measured from the time the column started.
 function highlightRenderer(startedAt: number, color: string): CellRenderer<unknown> {
   const sides = (c: string) => `inset 2px 0 0 ${c}, inset -2px 0 0 ${c}`;
   // const sides = (c: string) => `inset 2px 0 0 ${c}, inset -2px 0 0 ${c}, inset 8px 0 8px -6px ${c}, inset -8px 0 8px -6px ${c}`;
@@ -53,17 +53,20 @@ function highlightRenderer(startedAt: number, color: string): CellRenderer<unkno
   };
 }
 
+// Steps:
+// 1. Prepare a flat grid with a button above it that starts the wave.
+// 2. Keep one vTrackDefs array with one entry for each column. A column gets its renderer from its entry.
+// 3. Write a cell renderer that fades two vertical bars on the cell, then draws the value with the text renderer.
+// 4. On click, start one column every 200ms. Set its entry to the highlight renderer and update the viewmodel options.
+// 5. After 1.25 seconds, set the entry back to {} to get the default renderer, and update the viewmodel options.
+// 6. Start each fade at the time its column started, so the redraw for the next column does not restart it.
 export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): () => void {
   const color = options.theme === "dark" ? "#4ade80" : "#16a34a";
 
-  // The toolbar and the grid share the host element. The grid gets its own child element because it
-  // attaches a shadow root to the element it mounts on, and it takes the height left under the toolbar.
-  // Only layout properties are set on the host element, so its own size and border stay as they are.
+  // The grid attaches a shadow root to the element it mounts on. So the grid gets its own child element, and the
+  // toolbar stays outside the shadow root.
   Object.assign(el.style, { display: "flex", flexDirection: "column", gap: "8px", padding: "8px", boxSizing: "border-box" });
 
-  // Hover, pressed and disabled feedback needs pseudo-classes, which inline styles cannot express, so the
-  // button styles come from a style element. The controls live outside the grid's shadow root, so a style
-  // element in the host element reaches them.
   const style = document.createElement("style");
   style.textContent = BUTTON_STYLES;
   const toolbar = document.createElement("div");
@@ -84,9 +87,9 @@ export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): ()
   grid.data = viewModel;
   grid.draw();
 
-  // The viewmodel keeps one long-lived instance, so a renderer change is a config update on it rather than a
-  // new viewmodel. Every change sends the full `vTrackDefs` array, with the same data, and redraws so the
-  // column picks up its new renderer. The log line names the column that just changed.
+  // Each column must change its renderer while the other columns keep theirs. A vTrackDef sets the renderer of one
+  // column by its index, and an empty entry gives the default renderer. So the example keeps one entry for each
+  // column, and each update sends the full array as options. Only the timers change it, so it lives in mount.
   const vTrackDefs: VTrackDef[] = data.map(() => ({}));
   const timers: ReturnType<typeof setTimeout>[] = [];
 
@@ -98,9 +101,8 @@ export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): ()
     log.textContent = message;
   }
 
-  // The wave is two timers per column: one swaps in the highlight renderer, one restores the default renderer
-  // 1.25 seconds later. Offsetting each column by 200ms makes the highlights overlap and move left to right.
-  // The button stays disabled until the last column is restored, so a second wave cannot interleave with it.
+  // The highlights must overlap and move from left to right, so each column starts 200ms after the column before
+  // it. Two waves must not mix, so the button stays disabled until the last column has its default renderer again.
   button.addEventListener("click", () => {
     button.disabled = true;
     columnFacets[0].forEach((name, col) => {

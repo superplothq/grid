@@ -3,20 +3,21 @@
  *
  * Turn on value formatters at the facet level, the column level and through a matching rule, and see which one wins.
  *
- * A data cell runs exactly one formatter. Each level replaces the one below it instead of adding to it, so the
- * priority is facet level < column (`VTrackDef`) < matching rule. With no formatter on, cells show the raw value.
+ * The table shows sales and profit for three regions and a Total row, in two quarters. At the start, the cells show
+ * the raw numbers. Three buttons above the table turn on one formatter each:
  *
- * - Facet level: `facetDefs.col[1].valueFormatter` on the Measure level applies to every column under it, here
- *   thousands separators. A `FacetDef` configures a whole level, so it cannot target only some of its values.
- * - Column level: `vTrackDefs[col].valueFormatter` targets columns by index, here only the two Q1 columns, in
- *   compact USD. It replaces the facet level formatter on those columns.
- * - Matching rule: `grid.matchAll(...).matchAllCell(...).prop({ valueFormatter })` targets cells by their facet
- *   values, here the Total row, as "Total in USD". Rows have no per-row config, so a rule is the way to format a
- *   single row. It replaces both other levels on the cells it matches, across the Q1 and Q2 columns.
+ * - Facet level: all Sales and Profit columns show thousands separators.
+ * - Column level: only the two Q1 columns show compact USD.
+ * - Matching rule: only the Total row shows the text "Total in USD" before the number.
+ *
+ * A cell shows only one format. The column level replaces the facet level. The matching rule replaces both. A line
+ * next to the buttons tells which format each part of the table shows.
  */
 import Grid, { PivotDataViewModel } from "@superplot/grid/renderer";
 import type { FacetData, GridDataViewModelOptions, ValueFormatter, VTrackDef } from "@superplot/grid/renderer";
 
+// Each button shows if its level is on. Hover, pressed and on states need selectors. Inline styles
+// cannot express them, so the styles come from a style element.
 const BUTTON_STYLES = `
 .example-button { font: inherit; color: inherit; background: color-mix(in srgb, currentColor 8%, transparent); border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 4px; padding: 4px 10px; cursor: pointer; transition: background-color 120ms; }
 .example-button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 16%, transparent); }
@@ -29,6 +30,7 @@ const BUTTON_STYLES = `
 .example-button-group .example-button:last-child { border-radius: 0 4px 4px 0; }
 `;
 
+// The source already has the Total row, so the example calculates no totals.
 const columnFacets: FacetData = [
   ["Q1", "Q1", "Q2", "Q2"],                // level 0: quarter
   ["Sales", "Profit", "Sales", "Profit"],  // level 1: measure
@@ -46,19 +48,24 @@ const data = [
 
 const Q1_COLUMNS = [0, 1];
 
+// Each level has its own format, so the table shows which level wins.
 const thousands: ValueFormatter<number> = (value) => value.toLocaleString("en-US");
 const compactUsd: ValueFormatter<number> = (value) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 }).format(value);
 const totalUsd: ValueFormatter<number> = (value) => `Total in USD ${value.toLocaleString("en-US")}`;
 
+// Steps:
+// 1. Prepare a pivot grid with three toggle buttons above it, one for each formatter level.
+// 2. Keep the toggle state in a plain variable. Only the buttons read and change it, so the grid never needs it.
+// 3. Facet level: set the valueFormatter on the Measure column facet level, then update the viewmodel options.
+// 4. Column level: set the valueFormatter in vTrackDefs for the two Q1 columns, then update the viewmodel options.
+// 5. Matching rule: add a grid rule that formats the Total row, or undo it. The grid redraws on each rule change.
+// 6. After each toggle, write in a log line which formatter each part of the table shows.
 export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): () => void {
-  // The toolbar and the grid share the host element. The grid gets its own child element because it
-  // attaches a shadow root to the element it mounts on, and it takes the height left under the toolbar.
-  // Only layout properties are set on the host element, so its own size and border stay as they are.
+  // The grid attaches a shadow root to the element it mounts on. So the grid gets its own child element, and the
+  // toolbar stays outside the shadow root.
   Object.assign(el.style, { display: "flex", flexDirection: "column", gap: "8px", padding: "8px", boxSizing: "border-box" });
 
-  // Each button toggles one level, and `aria-pressed` shows which levels are on. Hover, pressed and on states
-  // need selectors that inline styles cannot express, so the button styles come from a style element.
   const style = document.createElement("style");
   style.textContent = BUTTON_STYLES;
   const toolbar = document.createElement("div");
@@ -89,8 +96,11 @@ export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): ()
 
   const grid = new Grid({ theme: options.theme }, mountPoint, "pivot");
 
-  // The facet level and column level formatters are viewmodel options, so they are rebuilt from the toggles and
-  // sent through `updateData` with the same data. The viewmodel resolves the two into one formatter per column.
+  // Only the buttons outside the grid read and change the toggle state. No grid part needs it, so it lives in mount.
+  //
+  // The Sales and Profit columns must all get one format, and the Q1 columns must get a different one. A facetDef
+  // sets a formatter for all columns below its column facet level. A vTrackDef sets a formatter for one column by
+  // its index. The viewmodel takes both as options and gives each column one formatter, so the vTrackDef wins.
   const state = { facet: false, column: false, rule: false };
   function buildOptions(): GridDataViewModelOptions {
     const vTrackDefs: VTrackDef[] = data.map((_, col) =>
@@ -115,8 +125,8 @@ export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): ()
     grid.draw();
   }
 
-  // The log names the formatter each part of the grid ends up with, which is where the priority shows. The Total
-  // row crosses both the Q1 and Q2 columns, so with the rule on it overrides the column and facet level in one row.
+  // The log names the format of each part of the table, so the user sees the priority. The Total row crosses the Q1
+  // and Q2 columns. So with the rule on, one row shows the rule replace both the column level and the facet level.
   function describe() {
     const q2 = state.facet ? "thousands (facet level)" : "raw";
     const q1 = state.column ? "compact USD (column level)" : q2;
@@ -141,10 +151,10 @@ export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): ()
     applyOptions();
   });
 
-  // A matching rule lives on the grid, not in the viewmodel options, so it is added and removed directly.
-  // `matchAll` picks the Total row by its facet value. Rows have no per-row config like `vTrackDefs`, so a rule is
-  // the way to format a single row. A rule only sets a formatter when it also has a cell
-  // condition, so `matchAllCell` accepts every value. `undo` removes the rule, and the grid redraws on its own.
+  // The Total row must get its own format. Rows have no per-row config like vTrackDefs, so a matching rule on the
+  // grid selects the row by its facet value. A rule sets a formatter on data cells only when it has a cell
+  // condition, so the cell condition accepts every value. The grid redraws when a rule is added or undone, so the
+  // button does not call draw.
   let rule: { undo(): void } | null = null;
   ruleButton.addEventListener("click", () => {
     toggle(ruleButton, "rule");

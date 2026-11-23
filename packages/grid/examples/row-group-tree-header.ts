@@ -1,11 +1,13 @@
 /**
  * Row group tree header
  *
- * A `headerRenderer` that draws the grouping fields of a nested row facet as a tree in the corner header.
+ * A flat table with nested rows, and a corner header that shows the grouping fields as a tree.
  *
- * A flat table nests its rows inside one row facet level: `rowFacet` holds the group labels, and `rowMeta`
- * holds each row's depth, so Region, Country and City all share that one level. `FacetDef.groupSchema` on the
- * row facet def names the field behind each depth, and the header renderer reads it from the viewmodel to draw:
+ * The table shows the revenue and units of regions, the countries in each region, and the cities in each country.
+ * All groups are open. The label column takes one quarter of the table width. The Revenue and Units columns share
+ * the rest.
+ *
+ * The corner header above the label column shows the grouping levels as a tree:
  *
  * ```
  * Region
@@ -13,12 +15,12 @@
  *    └─ City
  * ```
  *
- * - The labels come from `groupSchema` (`displayName`, or `name` when absent), so the renderer holds no field names.
- * - The grid measures the corner header when it sizes the header rows, so the header row grows to fit the tree.
+ * The header row grows to show the full tree.
  */
 import Grid, { FlattenedDataViewModel, createRowMeta } from "@superplot/grid/renderer";
 import type { FacetData, FacetHeaderRenderer } from "@superplot/grid/renderer";
 
+// A tree of regions, countries and cities. Each group already holds the totals of its children.
 interface Group {
   label: string;
   revenue: number;
@@ -53,9 +55,9 @@ const regions: Group[] = [
   },
 ];
 
-// A flattened viewmodel takes the tree as parallel row arrays: the label, the packed depth and expand state, and
-// one value per data column. Walking the tree depth first puts every group directly above its children, with
-// every group expanded and the cities as leaves.
+// The rows must show the tree with all groups open. A flattened viewmodel has one row facet for all levels, and the
+// depth in rowMeta gives the nesting. So a depth-first walk puts each group directly above its children. Each group
+// row is open, and each city row is a leaf.
 const rowFacet: string[] = [];
 const rowMeta: number[] = [];
 const revenue: number[] = [];
@@ -71,11 +73,15 @@ function flatten(groups: Group[], depth: number) {
 }
 flatten(regions, 0);
 
+// The table has one header row, so the tree must fit in one corner cell.
 const columnFacets: FacetData = [["Revenue", "Units"]];
 
-// The header renderer gets the viewmodel, so it reads the grouping fields from the row facet def instead of a
-// closure, and the tree follows whatever `groupSchema` the viewmodel was given. A monospace font keeps the
-// branch characters lined up under each label.
+// The corner header must show the grouping levels as a tree. Region, Country and City all share the
+// one row facet level, so the row facet def has no level names to show. The groupSchema on the row facet def names
+// the field at each depth.
+//
+// The headerRenderer gets the viewmodel, so it reads groupSchema from the row facet def. The tree then always
+// matches the viewmodel, and the renderer holds no field names. A monospace font keeps the branch characters in line.
 const treeHeader: FacetHeaderRenderer = (_text, ctx) => {
   const fields = ctx.viewModel.facetDefs.row[0].groupSchema ?? [];
   const tree = document.createElement("div");
@@ -89,11 +95,19 @@ const treeHeader: FacetHeaderRenderer = (_text, ctx) => {
   return tree;
 };
 
+// Steps:
+// 1. Prepare a grouped grid. Walk the tree depth first into its rows. Open all groups and mark cities as leaves.
+// 2. Name the field at each depth in groupSchema on the row facet def.
+// 3. Draw the corner header with a headerRenderer that reads groupSchema from the viewmodel and builds the tree.
+// 4. Give the label column a static 25% width. The data columns share the rest.
+// 5. Show the viewmodel in a flat grid and draw it once. The grid sizes the header row to fit the tree.
 export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): () => void {
   const mountPoint = document.createElement("div");
   mountPoint.style.height = "100%";
   el.append(mountPoint);
 
+  // The grid measures the corner header when it sets the header row height. So the header row grows to fit the tree,
+  // and the example sets no row height.
   const grid = new Grid({ theme: options.theme }, mountPoint, "flat");
   grid.data = new FlattenedDataViewModel({
     data: [revenue, units],
@@ -102,9 +116,9 @@ export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): ()
     rowMeta: new Uint8Array(rowMeta),
     options: {
       facetDefs: {
-        // The row facet column is sized by its own `colSize`, since row facets are not part of `vTrackDefs`. A static
-        // share of the width keeps it from jumping as rows change. Static sizing is all or nothing, so the Revenue and
-        // Units columns switch to `1fr` and split the remaining width.
+        // The label column must keep one width when the rows change. The row facet is not part of `vTrackDefs`, so
+        // the `colSize` on the row facet def sizes it. A static 25% width keeps it fixed. Static sizing is all or
+        // nothing, so the Revenue and Units columns change to `1fr` and share the remaining width.
         row: [{
           headerRenderer: treeHeader,
           colSize: { strategy: "static",  width: 25, unit: "%" },

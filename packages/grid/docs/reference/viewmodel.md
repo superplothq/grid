@@ -287,6 +287,10 @@ Custom renderers (`cellRenderer`, `trackRenderer`, `headerRenderer`) run again o
 
 Store it in `viewModel.metaState`. The viewmodel can be attached to several grids and outlives every draw, `updateData` and `reset`, so every grid showing it reads the same state.
 
+Use it only for state that a part of the grid reads or changes, such as a renderer or a handler that a renderer
+attaches to a cell. State that only your own code outside the grid reads and changes, such as a toolbar toggle, does
+not need it. Keep that state in your own code.
+
 `MetaState` is only a key-value store, grouped by namespace so different features don't collide. It has no reactivity: setting a value does not redraw the grid, so the code that changes the state also triggers the redraw.
 
 | Concept | Example | Meaning |
@@ -448,7 +452,7 @@ rowMeta = new Uint8Array([
 
 The two data rows have `null` in `rowFacet`. Their values appear in the data columns instead of the group column. When the params come from the standard table datamodel, a group row carries the aggregate in measure columns and `null` in the other columns, which is why Product is blank on the group rows.
 
-See the [row group tree header example](../../examples/dist/row-group-tree-header.ts) for groups whose deepest level is the leaf, the [grouped row table example](../../examples/dist/grouped-row-table.ts) for records under groups with expand and collapse, and the [tree table example](../../examples/dist/tree-table.ts) for a hierarchy of uneven depth.
+See the [row facet leaf placement example](../../examples/dist/row-facet-leaf-placement.ts) for both cases side by side, switching the leaves between row labels and data. See the [row group tree header example](../../examples/dist/row-group-tree-header.ts) for groups whose deepest level is the leaf, the [grouped row table example](../../examples/dist/grouped-row-table.ts) for records under groups with expand and collapse, and the [tree table example](../../examples/dist/tree-table.ts) for a hierarchy of uneven depth.
 
 ### expand / collapse / toggleExpand
 
