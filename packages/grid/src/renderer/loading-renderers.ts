@@ -1,10 +1,24 @@
+/**
+ * What the grid gives a {@link LoadingRenderer}.
+ */
 export interface LoadingRendererContext {
   /** The element the loading surface is drawn into. It fills the grid's mount point and carries the theme's CSS custom properties. */
   container: HTMLElement;
 }
 
-// when the renderer takes ownership of the container element (framework like react createRoot rendering)
-// it returns undefined (void) from the renderer
+/**
+ * Draws the surface the grid shows while the viewmodel's data is in transit, i.e. before its first data arrives or
+ * after `reset()`. Returns what to put in `ctx.container`:
+ * - a `string`, set as the container's HTML
+ * - an `HTMLElement` or `HTMLElement[]`, which replace the container's children
+ * - `void` (undefined), when the renderer has drawn into `ctx.container` itself, e.g. through a framework root
+ *
+ * The grid calls it once, the first time it shows the loading surface, and keeps the surface for its whole life.
+ * Later loading states show the same surface again without calling it. So the surface must not depend on data
+ * that changes between loading states.
+ *
+ * See [Loading state](../../docs/reference/grid.md#loading-state).
+ */
 export type LoadingRenderer = (ctx: LoadingRendererContext) => string | HTMLElement | HTMLElement[] | void;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -94,11 +108,10 @@ function makePath(d: string, gradientId: string): SVGPathElement {
 }
 
 /**
- * Default [`LoadingRenderer`](/docs/api-references/type-references#loadingrenderer). Draws a table skeleton - a column facet band over
- * body rows - as two SVG paths of pill subpaths, each swept by an animated gradient. Every colour and
- * dimension comes from the theme via the container's CSS custom properties, so the skeleton matches the
- * density and palette of the grid that will replace it. Rows are drawn past the bottom edge and clipped,
- * so the surface never ends in dead space.
+ * The default loading surface. While the viewmodel's data is in transit, it shows a placeholder table: a header band
+ * over rows of grey bars, with a shimmer moving across them. It takes its colors, font sizes and padding from the
+ * theme, so it looks like the grid that replaces it. The rows fill the whole grid area, with no empty space at the
+ * bottom.
  */
 export const blankGridLoadingRenderer: LoadingRenderer = ({ container }) => {
   const width = container.clientWidth;

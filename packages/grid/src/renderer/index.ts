@@ -65,6 +65,7 @@ export type { LayoutEvents, ViewDataEmptyPayload } from "./standard-layout";
 export { PVerticalFixture, PHorizontalFixture } from "./fixture-proto";
 export type { BaseFixtureViewModel } from "./fixture-proto";
 export type { EventEmitter };
+export type { PlaceCellFn, PlaceCellOpts, CellClassList } from "./mixins";
 export {
   textRenderer,
   createChartRenderer,
@@ -121,9 +122,14 @@ function fastHash(str: string): string {
 }
 
 /**
- * The public entry point for the grid renderer. Wraps a layout engine (`StandardLayout` or `GroupedRowLayout`),
- * a cell pool, and a matching rule store. Set a [GridDataViewModel](/docs/viewmodel) via the `data` setter, then
- * call `draw()` to render. The Grid forwards all [layout events](/docs/renderer/events) and adds highlight events.
+ * The grid implementation. It connects a viewmodel to a layout and adds these features on top of the layout:
+ * - Draw management: draw now, or once in the next frame when several changes come in together.
+ * - State handling: a loading surface while the viewmodel holds no data.
+ * - Interaction: highlights of cells, ranges, rows and columns, and hover styles.
+ * - Matching rules: style or configure cells by their facets or values.
+ * - Navigation: scroll to a row or column.
+ * - Events: the layout's events, plus the grid's own highlight events.
+ * - Themes.
  */
 export default class Grid extends GridWithEvents {
   #config: GridConfig;
@@ -602,3 +608,5 @@ export default class Grid extends GridWithEvents {
     this.scheduleDraw();
   }
 }
+
+export { Grid };

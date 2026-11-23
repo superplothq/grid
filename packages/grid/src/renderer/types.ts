@@ -428,7 +428,28 @@ export interface CellToMeasure {
   region: "left" | "center" | "right";
 }
 
+/**
+ * A fixture class that the grid instantiates once, when the grid is created. A class for `left` or `right` must
+ * extend `PVerticalFixture`, and a class for `top` or `bottom` must extend `PHorizontalFixture`; otherwise the grid
+ * throws.
+ * @param config - The grid config passed by user, merged with defaults.
+ * @param con - The grid's container element, which holds every cell.
+ * @param placeCellInDom - Provided by the grid. The fixture must call it for each of its cells on every render, and
+ *   use the result: draw into `cell` when `contentDirty` is `true`, and add `cell` to the `nodesToAppend` that
+ *   `getCellsToRender` returns when `needAppend` is `true`. See {@link PlaceCellFn}.
+ */
 export type PFixtureCls = new (config: GridConfig, con: HTMLElement, placeCellInDom: PlaceCellFn) => PFixture;
+/**
+ * The fixture classes to place on each edge of the grid view, one list per edge. Pass the classes, not instances.
+ * The order in each list is the order on screen: left to right for `left` and `right`, top to bottom for `top`
+ * and `bottom`. So the first `left` fixture is on the outer edge, and the first `right` fixture is next to the data.
+ * - `top`: rows between the column facets and the data cells.
+ * - `bottom`: rows below the data cells.
+ * - `left`: columns on the left edge.
+ * - `right`: columns on the right edge.
+ *
+ * See [Grid fixtures](../../docs/reference/grid-fixtures.md).
+ */
 export interface LayoutFixtureClasses {
   top: PFixtureCls[];
   left: PFixtureCls[];

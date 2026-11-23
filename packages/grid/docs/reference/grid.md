@@ -4,9 +4,18 @@ title: Grid
 
 ## Overview
 
-`Grid` takes a mount element and a viewmodel, and initializes the layout that draws the cells in view. It has no framework dependency. It owns the DOM it creates inside the mount element, the scroll behaviour, virtualization, measurement, cell reuse, column sizing and the events it emits, and nothing else. It does not know where the data came from. Everything it draws comes from the viewmodel it is handed.
+- [`Grid`](../../dist/renderer/index.d.ts#Grid) draws a viewmodel into a mount element. It has no framework dependency, and it does not know where the data came from. Everything it draws comes from the viewmodel it is given.
+- It takes a mount element, a viewmodel and a layout type. See the API reference for each.
+- It owns
+    - The DOM it creates inside the mount element
+    - Scrolling and virtualization, so only the cells in view exist in the DOM
+    - Cell measurement and column sizing
+    - Cell reuse while scrolling
+    - The events it emits
 
 One `Grid` per mount element, for as long as that element lives. One viewmodel per grid, updated in place. See [Lifecycle](./viewmodel.md#lifecycle) in the DataViewModel reference for the viewmodel side of that contract.
+
+## Anatomy of a grid
 
 The regions of a grid, with fixtures on every edge:
 

@@ -5,9 +5,9 @@ import { resolveFacetSpan } from "./utils";
 export type FixtureSide = "top" | "left" | "bottom" | "right";
 
 /**
- * Identity of the cell a pointer event landed on. `cellType` mirrors the `data-cell-type` attribute the
- * layout stamps on every cell. Facet targets carry the full span of the facet value (`row..toRow`,
- * `col..toCol`) resolved against the viewmodel, not just the part visible in the viewport.
+ * The cell a pointer event is on, one shape per kind of cell (`cellType`, also the cell's `data-cell-type`).
+ * A row or column header that spans several rows or columns reports its whole span (`row..toRow`, `col..toCol`),
+ * not only the part in view.
  */
 export type CellTarget =
   | { cellType: "value"; row: number; col: number }
@@ -30,10 +30,10 @@ export function cellTargetKey(target: CellTarget): string {
 }
 
 /**
- * A rectangle of cells the transient hover style applies to: the intersection of its row span and column
- * span, both inclusive. An omitted axis means the whole axis, so `{ rows: [i, i] }` is a row, `{ cols: [j, j] }`
- * a column, and both together a single cell. A cross is two rectangles. `source` is the cell the hover
- * originated from when it came from a pointer event.
+ * One hovered area: the cells inside both its row range and its column range. Both ends are included, and an
+ * omitted range means the whole axis. So `{ rows: [3, 3] }` is row 3, `{ cols: [2, 2] }` is column 2, and both
+ * together are one cell. A cross is two areas. `source` is the cell the pointer is on, when the hover came from
+ * the pointer.
  */
 export interface HoverRect {
   rows?: [from: number, to: number];
@@ -41,14 +41,41 @@ export interface HoverRect {
   source?: CellTarget;
 }
 
+/**
+ * What the grid passes to a {@link HoverStyleRenderer} besides the hovered areas.
+ */
 export interface HoverStyleContext {
+  /** The rendered range. Only cells in it exist, so CSS for cells outside it has no effect. */
   viewport: BaseViewModel;
+  /** The grid's id, also set as `data-grid-id` on the grid container. */
   gridId: string;
+  /** Number of row facet levels, for targeting row header cells by `data-level`. */
   numRowFacetLevels: number;
+  /** Number of column facet levels, for targeting column header cells by `data-level`. */
   numColFacetLevels: number;
 }
 
-/** Produces the CSS text applied while `rects` are hovered. Selectors should be scoped by `[data-grid-id]`. */
+/**
+ * Returns the CSS for the hovered cells. A hover does not touch each cell. Every cell carries data attributes
+ * (`data-cell-type`, `data-row`, `data-col`, `data-level`), so one stylesheet with selectors on those attributes
+ * styles all hovered cells at once. This renderer builds that stylesheet's CSS; the grid applies it.
+ *
+ * The grid passes the hovered area as `rects`, a list of row and column ranges, and `ctx`. For a hover on row 3,
+ * column 2:
+ *
+ * | Hover effect | `rects`                                | Target                                    |
+ * |---|---|---|
+ * | row          | `[{ rows: [3, 3] }]`                   | `[data-row="3"]`                          |
+ * | column       | `[{ cols: [2, 2] }]`                   | `[data-col="2"]`                          |
+ * | cell         | `[{ rows: [3, 3], cols: [2, 2] }]`     | `[data-row="3"][data-col="2"]`            |
+ * | cross        | `[{ rows: [3, 3] }, { cols: [2, 2] }]` | `[data-row="3"]` and `[data-col="2"]`      |
+ *
+ * ```ts
+ * const outlineHover: HoverStyleRenderer = (rects) => rects.map((r) =>
+ *   `.cell[data-cell-type="value"]${r.rows ? `[data-row="${r.rows[0]}"]` : ""}${r.cols ? `[data-col="${r.cols[0]}"]` : ""}` +
+ *   ` { outline: 2px solid orange; }`).join("\n");
+ * ```
+ */
 export type HoverStyleRenderer = (rects: HoverRect[], ctx: HoverStyleContext) => string;
 
 export type HoverEffect = "none" | "cell" | "row" | "column" | "cross";
@@ -119,14 +146,30 @@ const mix = (backgroundVar: string) =>
   `color-mix(in srgb, var(${backgroundVar}), var(--highlight-base-color) calc(var(--hover-color-mix-percentage) * 1%))`;
 
 /**
- * Default hover rule generator. Attribute selectors cannot express numeric ranges, so one selector is
- * emitted per index, clipped to the viewport to keep the rule small for wide facet spans.
+ * The default hover style. It builds a CSS selector for each hovered cell and gives it a background from the
+ * theme: the cell's own background mixed with the theme's highlight color.
  *
- * A merged facet cell stores one index of its span (`data-row` its first visible row, `data-col` its last
- * visible column), so matching facets by index alone would tint an ancestor whenever an edge index is
- * hovered. Hence facets are matched per level: a hover that comes from a facet covers that facet's level
- * down to the leaf (its whole subtree lies inside the span, ancestors are excluded by level); a hover that
- * comes from a value cell covers only the leaf facets of the row / column.
+ * Example: with hover effect "row", the pointer moves onto a data cell in row 3. The grid calls
+ * ```ts
+ * defaultHoverStyleRenderer(
+ *   [{ rows: [3, 3], source: { cellType: "value", row: 3, col: 2 } }],
+ *   { gridId: "g1", viewport, numRowFacetLevels: 2, numColFacetLevels: 1 },
+ * );
+ * ```
+ * and it returns
+ * ```css
+ * [data-grid-id="g1"] .cell[data-cell-type="value"][data-row="3"],
+ * [data-grid-id="g1"] .cell[data-cell-type="fixture"][data-row="3"]
+ *   { background: color-mix(in srgb, var(--value-background-color), var(--highlight-base-color) ...) }
+ * [data-grid-id="g1"] .cell.row-facet.facet-r-edge[data-row="3"]
+ *   { background: color-mix(in srgb, var(--row-facet-background-color), var(--highlight-base-color) ...) }
+ * ```
+ * - Data and fixture cells of the row get the value background tint.
+ * - Only the deepest row header of the row gets a tint. A parent header such as "Europe" spans other rows too, so
+ *   tinting it would mark rows that are not hovered.
+ * - A range of rows gets one selector per row, because a CSS attribute selector cannot match a range of numbers.
+ *   Only rows in `ctx.viewport` get a selector, since only those cells exist.
+ * - A hover on a header cell tints its whole span, and that header plus every deeper header in it.
  */
 export const defaultHoverStyleRenderer: HoverStyleRenderer = (rects, ctx) => {
   const scope = `[data-grid-id="${ctx.gridId}"] .cell`;

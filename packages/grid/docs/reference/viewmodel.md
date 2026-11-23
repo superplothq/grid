@@ -11,13 +11,13 @@ title: DataViewModel
     - The rendering configuration for columns and facet levels.
 - The consumer (renderer in this case) never touches a datamodel or a datasource. It only asks the viewmodel for the slice of data that is in view.
 - There are three classes:
-    - The abstract base `GridDataViewModel`
+    - The abstract base [`GridDataViewModel`](../../dist/renderer/grid-data-viewmodel.d.ts#GridDataViewModel)
         - It handles everything common to every viewmodel: the column axis (data arrays, column facets, their sizing and rendering configuration), pagination state, metadata, the `metaState` store, slicing, and the viewport event.
-    - For pivot grids `PivotDataViewModel`
+    - For pivot grids [`PivotDataViewModel`](../../dist/renderer/pivot-data-viewmodel.d.ts#PivotDataViewModel)
         - Adds multi-level row facets.
         - Doesn't support pagination.
-    - For plain tables, grouped-row grids and tree grids `FlattenedDataViewModel`
-        - Adds a single row facet, packed per-row metadata, and pagination.
+    - For plain tables, grouped-row grids and tree grids [`FlattenedDataViewModel`](../../dist/renderer/flattened-data-viewmodel.d.ts#FlattenedDataViewModel)
+        - Adds a single row facet, per-row metadata, and pagination.
 
 ## Role in the pipeline
 

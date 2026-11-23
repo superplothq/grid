@@ -10,14 +10,28 @@ export function addOrReplaceChildren(parent: HTMLElement, child: string | HTMLEl
   }
 }
 
+/**
+ * CSS classes to add to a cell. Falsy entries are skipped, so a class can be added with a condition, e.g.
+ * `["header", isLast && "r-edge"]`.
+ */
 export type CellClassList = (string | false | null | undefined)[];
 
+/**
+ * The options a {@link PlaceCellFn} call takes. They decide which element the cell gets, where it sits in the grid,
+ * and how it is styled.
+ */
 export interface PlaceCellOpts {
+  /** Identifies the cell across renders. The grid uses the key as given, so give each cell its own key, e.g. a fixture prefix plus the row index in the viewmodel's data (`ln-${viewModel.y0 + j}`). The same key gets the same element on the next render. Keys share one pool with the grid's own cells, so the prefix must not clash with them. */
   key: string;
+  /** CSS classes to add to the cell. */
   cls: CellClassList;
+  /** The 1-based CSS grid row line the cell starts at. */
   gridRow: number;
+  /** The 1-based CSS grid column line the cell starts at. */
   gridCol: number;
+  /** Set to `true` when the content has not changed since the last render. The returned `contentDirty` is then `true` only for a cell that is new in the DOM. */
   hintContentDirty?: boolean;
+  /** Styles to set on the cell: spans (`colspan`, `rowspan`), sticky offsets (`top`, `bottom`, `left`, `right`), a CSS `transform`, and sizes (`width`, `minWidth`, `maxWidth`). Offsets and sizes are in pixels. */
   extraStyles: {
     colspan?: number;
     rowspan?: number;
@@ -32,6 +46,17 @@ export interface PlaceCellOpts {
   };
 }
 
+/**
+ * Places one cell in the grid for the current render. The grid provides the implementation; consumer code calls it
+ * and should not write its own, except in rare cases.
+ *
+ * Returns `[cell, needAppend, contentDirty]`:
+ * - `cell`: the element for `opts.key`. The same key gets the same element across renders while it stays in view.
+ * - `needAppend`: `true` when the element is new to the DOM.
+ * - `contentDirty`: `true` when the cell content must be drawn again.
+ *
+ * A cell whose key is not placed in a render is removed.
+ */
 export type PlaceCellFn = (opts: PlaceCellOpts) => [HTMLElement, boolean, boolean];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
