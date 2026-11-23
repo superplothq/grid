@@ -5,8 +5,6 @@ description: Fetches raw data from a DataSource and transforms it into a structu
 
 `DataModel<TInput, TViewModelData>` is the abstract base class that sits between a <Term id="data-source">data source</Term> and the renderer. Subclasses fetch raw data from the data source and transform it into a structure the renderer can display directly.
 
-<auto-class-outline path="packages/grid/src/datamodel/datamodel.ts" name="DataModel" title="Outline" />
-
 - `TInput` - the input that describes what data to produce (e.g. a pivot config, a row range query)
 - `TViewModelData` - the output shape the renderer expects
 
@@ -187,7 +185,3 @@ const board = await model.getViewModelData({
 // board.swimlanes → ["high", "medium", "low"]
 // board.cells.get("high::todo") → [{ title: "Fix bug", ... }]
 ```
-
-## API Reference
-
-<auto-type-table path="packages/grid/src/datamodel/datamodel.ts" name="DataModel" />

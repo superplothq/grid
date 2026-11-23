@@ -66,7 +66,7 @@ grid.on("viewModelDataChanged", ({ x0, y0, x1, y1 }) => {
 });
 ```
 
-Use it for work that follows what is in view on rows that are already loaded, such as fetching extra detail for the visible rows. It does not report missing rows; that is `viewDataEmpty`. See the JSDoc on [`ViewModelCallbacks`](../../dist/renderer/grid-data-viewmodel.d.ts).
+Use it for work that follows what is in view on rows that are already loaded, such as fetching extra detail for the visible rows. It does not report missing rows; that is `viewDataEmpty`. See the JSDoc on [`ViewModelCallbacks`](../../dist/renderer/grid-data-viewmodel.d.ts#ViewModelCallbacks).
 
 ## Cell events
 

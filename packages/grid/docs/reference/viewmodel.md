@@ -55,7 +55,7 @@ const columnFacets: FacetData = [
 
 See the [nested column facets example](../../examples/dist/nested-column-facets.ts).
 
-- For dimensions (`numRows`, `numCols`), see the JSDoc on [`GridDataViewModel`](../../dist/renderer/grid-data-viewmodel.d.ts).
+- For dimensions (`numRows`, `numCols`), see the JSDoc on [`GridDataViewModel`](../../dist/renderer/grid-data-viewmodel.d.ts#GridDataViewModel).
 - For pagination (`totalRows`, `offsetTop`), see [Pagination](#pagination).
 
 ## Facet merging
@@ -175,11 +175,7 @@ const options: GridDataViewModelOptions = {
 
 See the [column renderer wave example](../../examples/dist/vtrackdef-renderer-wave.ts) for changing renderers by column index at runtime.
 
-Defaults for a column, as seen on `viewModel.vTrackDefs[col]`:
-
-- `renderer`: `textRenderer`
-- `colSize`: `{ strategy: "max-cell" }`, see the [column sizing example](../../examples/dist/column-sizing.ts)
-- `valueFormatter`: the `valueFormatter` of the deepest column facet level that defines one, otherwise absent, see the [value formatter levels example](../../examples/dist/value-formatter-levels.ts)
+See the [column sizing example](../../examples/dist/column-sizing.ts) for `colSize`, and the [value formatter levels example](../../examples/dist/value-formatter-levels.ts) for a `valueFormatter` inherited from a column facet level.
 
 A `valueFormatter` turns a raw value into what the cell renderer receives. The viewmodel only stores it. The grid's layout applies it to each data cell and hands the result to `renderer`, with the raw value still available as `ctx.rawValue`.
 
@@ -243,13 +239,6 @@ const options: GridDataViewModelOptions = {
 
 `axis` decides who owns the corner cells where the row facet columns and the column facet rows meet. With `"col"`, the default, column facet headers span across the row facet columns and the row facet headers sit in the last header row. With `"row"`, row facet headers span down across the column facet rows.
 
-Defaults for a level, as seen on `viewModel.facetDefs.col[level]` and `viewModel.facetDefs.row[level]`:
-
-- `text`: `""`
-- `headerRenderer`: `defaultFacetHeaderRenderer`
-- `trackRenderer`: `defaultFacetRenderer`
-- everything else: absent unless given
-
 See the [column sizing example](../../examples/dist/column-sizing.ts) for a `trackRenderer` that handles header clicks, and the [value formatter levels example](../../examples/dist/value-formatter-levels.ts) for a `valueFormatter` on a column facet level.
 
 ### Column sizing strategies
@@ -288,7 +277,7 @@ Metadata is not stored one to one with the data. It is a sparse list of entries,
 
 Coordinates are the viewmodel's own indexes. With pagination, a row or cell entry refers to `data[col][rowIndex]` in the loaded block, not to the source row.
 
-The viewmodel only stores metadata. It does not compute or interpret it. The glue code you write computes or fetches the metadata and passes it to the viewmodel in the `metadata` field of the params, on construction or on `updateData`. A renderer then reads it back through `viewModel.metadata`. If you use one of the grid's datamodels, you can give it a metadata plumber (`PivotMetadataPlumber` or `StandardMetadataPlumber`). The datamodel then computes the metadata along with the data and passes it to the viewmodel. For each entry type and its lookup method, see the JSDoc on [`ViewModelMetadata`](../../dist/renderer/types.d.ts).
+The viewmodel only stores metadata. It does not compute or interpret it. The glue code you write computes or fetches the metadata and passes it to the viewmodel in the `metadata` field of the params, on construction or on `updateData`. A renderer then reads it back through `viewModel.metadata`. If you use one of the grid's datamodels, you can give it a metadata plumber (`PivotMetadataPlumber` or `StandardMetadataPlumber`). The datamodel then computes the metadata along with the data and passes it to the viewmodel. For each entry type and its lookup method, see the JSDoc on [`ViewModelMetadata`](../../dist/renderer/types.d.ts#ViewModelMetadata).
 
 TODO[doc] link the metadata example here once it is ready (after the renderer docs)
 
@@ -306,7 +295,7 @@ Store it in `viewModel.metaState`. The viewmodel can be attached to several grid
 | Key | `"cols"` | one piece of that feature's state |
 | Value | `[0, 2]` | anything, stored as is |
 
-For the API, see the JSDoc on [`MetaState`](../../dist/renderer/grid-data-viewmodel.d.ts). The [column sizing example](../../examples/dist/column-sizing.ts) keeps a column selection in `metaState` across the `updateData` calls that resize the columns.
+For the API, see the JSDoc on [`MetaState`](../../dist/renderer/grid-data-viewmodel.d.ts#MetaState). The [column sizing example](../../examples/dist/column-sizing.ts) keeps a column selection in `metaState` across the `updateData` calls that resize the columns.
 
 ## PivotDataViewModel
 
@@ -388,7 +377,7 @@ A flat table can have millions of rows that arrive page by page, and its rows ca
 
 On top of the base class:
 
-- **Row facet**. A single list of group labels, one per row, each with a depth. The renderer can show the depth as indentation to draw the hierarchy.
+- **Row facet**. A single list of row labels, one per row. Grouped-row and tree grids use it for the hierarchy, with each row's depth in the row metadata, which the renderer can show as indentation. A plain table can use it for row labels.
 - **Row metadata**. A packed `Uint8Array` holding depth, leaf and expanded state per row.
 - **Expand and collapse methods**. They flip the expanded state of a row already loaded. Fetching a group's children from the server is glue code's job. If a datamodel is used, it has ready-made `expand` and `collapse` functions for this.
 - **Pagination**. See [Pagination](#pagination).
@@ -400,10 +389,10 @@ This viewmodel supports only one row facet level. The key of a grouped table and
 
 `rowFacet`, `rowMeta` and `data` line up one to one: `rowFacet[i]`, `rowMeta[i]` and `data[col][i]` all describe row `i`.
 
-- `rowFacet[i]` is the group label for a group row, and `null` for a data row.
-- `depth` is 0 for a top-level group row and one more per nesting level. A data row is one deeper than its group.
-- `isExpanded` is `true` on a group row whose children are currently shown.
-- `isLeaf` is `true` on a row that cannot be expanded: every data row, and any group row with nothing beneath it.
+- `rowFacet[i]` is the row's label, or `null` when the row has no label. Whether rows inside a group carry a label is up to you.
+- `depth` is 0 for a top-level row and one more per nesting level.
+- `isExpanded` is `true` on a row whose children are currently shown.
+- `isLeaf` is `true` on a row that cannot be expanded, because it has nothing beneath it.
 
 **Case 1: the deepest group level is the leaf level.** Rows grouped by continent, then country, with Europe expanded. There is nothing beneath a country, so the country rows are leaves and no entry is `null`.
 
@@ -475,7 +464,7 @@ To expand or collapse a group:
    ```
 4. Update the viewmodel's data and redraw the grid.
 
-- Glue code that expands a row from outside a renderer, for example from a toolbar button or a keyboard shortcut, gets the path with `viewModel.getSelectPath(rowIndex)`. The row's ancestor group rows have to be among the loaded rows, otherwise the path comes back incomplete.
+- Glue code that expands a row from outside a renderer, for example from a toolbar button or a keyboard shortcut, gets the path with `viewModel.getSelectPath(rowIndex)`.
 
 See the [grouped row table example](../../examples/dist/grouped-row-table.ts) for expand and collapse without a datamodel, per group and for all groups from the header.
 

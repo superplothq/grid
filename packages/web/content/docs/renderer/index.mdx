@@ -248,8 +248,6 @@ const grid = new Grid(
 );
 ```
 
-<auto-type-table path="packages/grid/src/renderer/grid-config.ts" name="GridConfig" />
-
 Default values:
 
 ```ts
@@ -290,7 +288,3 @@ When `enableResizeUI` is `true` (default), column facet cells render a drag hand
 - **Higher-level facets** resize all leaf columns they span. The drag delta is divided equally across the spanned columns.
 - **Row facet headers** resize the row facet columns.
 - **Double-click** a resize handle to auto-fit the column to its content width.
-
-## API Reference.
-
-<auto-type-table path="packages/grid/src/renderer/index.ts" type="Pick<Grid, 'data' | 'draw' | 'scheduleDraw' | 'scrollTo' | 'matchAll' | 'highlightCellByDataIndex' | 'highlightColumnByDataIndex' | 'highlightRowByDataIndex' | 'highlightRangeByDataIndex' | 'clearAllHighlights' | 'setHover'>" origname="Grid" />

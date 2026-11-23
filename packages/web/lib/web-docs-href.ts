@@ -1,11 +1,12 @@
+import { apiReferenceHref, apiReferenceIndexHref } from "./api-reference";
 import { referenceDocPages } from "./reference-docs";
 import { gridSamplesPath } from "./site-config";
 
-// Docs pages ported from the standalone docs site (and the JSDoc embedded in grid
-// source that the type-table/class-outline generators pull in) use root-absolute
-// `/docs/...` links. Web serves docs under `/grid/docs/...`, and the type reference
-// page moved out of the old `api-references/` folder to a top-level route, so remap
-// that specifically and prefix everything else.
+// Docs pages ported from the standalone docs site use root-absolute
+// `/docs/...` links. Web serves docs under `/grid/docs/...`, so prefix them. Links to a
+// symbol, either the old `/docs/api-references/type-references#symbol` or a declaration
+// file with the symbol as anchor (`../../dist/renderer/types.d.ts#VTrackDef`), go to that
+// symbol's page in the TypeDoc API reference.
 //
 // Links to a reference markdown file (`./grid-events.md#hover` inside an included reference doc,
 // `../../docs/reference/viewmodel.md#lifecycle` in a JSDoc `@see`) resolve to the docs page that
@@ -18,9 +19,10 @@ export function toWebDocsHref(href: string): string {
     const page = referenceDocPages().get(reference[1]);
     if (page) return page + (reference[2] ?? "");
   }
-  if (href.startsWith("/docs/api-references/type-references")) {
-    return "/grid/docs/type-references" + href.slice("/docs/api-references/type-references".length);
-  }
+  const declaration = /\.d\.ts#(\w+)$/.exec(href);
+  if (declaration) return apiReferenceHref(declaration[1]);
+  const typeReference = /^\/docs\/api-references\/type-references(?:#(\w+))?$/.exec(href);
+  if (typeReference) return typeReference[1] ? apiReferenceHref(typeReference[1]) : apiReferenceIndexHref;
   if (href.startsWith("/docs/")) return "/grid" + href;
   return href;
 }

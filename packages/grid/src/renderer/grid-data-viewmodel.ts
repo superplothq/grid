@@ -29,25 +29,22 @@ interface ResolvedOptions {
  */
 export interface ViewModelCallbacks {
   /**
-   * Fires with the new `DataViewport` after a `getViewportData` call whose range differs from the previous one.
-   * Debounced by 50ms, so a fast scroll fires once at the end instead of once per frame. A call with
-   * `{ peek: true }` never fires it. The first `getViewportData` after `updateData` always fires it, since new
-   * data may sit behind the same range.
+   * Fires with the new `DataViewport` after a `getViewportData` call (with `{ peek: true }` unset) whose range differs from the previous one.
+   * Debounced by 50ms, so a fast scroll fires once at the end instead of once per frame. 
+   * The first `getViewportData` after `updateData` always fires it, since new data may sit behind the same range.
    *
    * Use it for work that should follow the visible range on rows that are already loaded, such as expanding or
    * decorating the rows that just scrolled into view, or fetching extra detail for them. It does not report rows
-   * that are missing; the grid's `viewDataEmpty` event does that.
+   * that are missing (more data loading); the grid's `viewDataEmpty` event does that.
    */
   viewportDataChange: (viewport: DataViewport) => void;
 }
 
 /**
- * The part of a viewmodel's params that describes the grid rather than the data. Subclass params interfaces extend this, and `createBlank` accepts it so a viewmodel can be configured once, before any data exists.
+ * Base viewmodel config.
  */
 export interface ViewModelInitParams {
-  /** Rendering configuration for columns and facet levels. Resolved into `vTrackDefs` and `facetDefs`, and remembered - an `updateData` that omits it keeps the last one. */
   options?: GridDataViewModelOptions;
-  /** [`DataSchema`](/docs/api-references/type-references#dataschema) definitions for the columns in `data`. */
   schema?: DataSchema[];
 }
 
@@ -105,7 +102,13 @@ export class MetaState {
  * - base data slicing
  * - event registration and firing with debounce
  *
- * `numRows` / `numCols` are the dimensions of the loaded `data[][]` arrays (the data the viewmodel holds; the source may hold a lot more). `totalRows` and `offsetTop` place the loaded rows inside the full source when a flat table is paginated; for a pivot `totalRows = numRows` and `offsetTop = 0` always.
+ * The database may hold more rows than the viewmodel. The viewmodel holds only one contiguous block of those rows.
+ * - `numRows` / `numCols`: the number of rows and columns in the block the viewmodel holds.
+ * - `totalRows`: the number of rows in the database.
+ * - `offsetTop`: the number of database rows that come before the first row in the block.
+ *
+ * Subclasses implement pagination in their own way. 
+ *
  * @see [Data layout](../../docs/reference/viewmodel.md#data-layout)
  * @see [Pagination](../../docs/reference/viewmodel.md#pagination)
  * @see [Metadata](../../docs/reference/viewmodel.md#metadata)
@@ -128,23 +131,27 @@ export abstract class GridDataViewModel {
   #resolvedOptions!: ResolvedOptions;
   #dataLoaded = true;
   /**
-   * Definitions of the source fields behind the data, as opposed to the cells themselves. The grid does not read it.
+   * Definitions of the source fields behind the data, as opposed to the cells themselves.
    *
    * - In a flat table, the data columns are taken from these fields, but the list can hold fields that are not shown, and its order need not match the columns.
    * - In a pivot, it holds the dimension and measure fields from before pivoting. A data column combines dimension values with a measure, so no single field matches a data column.
    *
-   * Glue code sets it through the `schema` params, usually with the same fields it gave the datamodel. The built-in datamodels do not include it in the params they return.
+   * The viewmodel does not fill it. Your code passes it in through the `schema` params.
    *
-   * Look a field up by its name, not by its position, for example by matching a column facet label or a `groupSchema` entry. Use it to decide per-field behavior, such as which kind of filter to offer for a column.
+   * It is useful when the UI offers options per field, such as a different filter UI for a date field and a text
+   * field, or a control to change a measure's aggregation.
+   *
+   * Its order does not follow the order of the data columns, so find a field's entry by name, not by position:
+   *
+   * ```ts
+   * const field = viewModel.schema!.find((f) => f.name === viewModel.columnFacets[0][colIndex]);
+   * ```
    *
    * ```ts
    * // Flat table: three source fields, two of them shown as columns
    * schema       = [{ name: "region", type: "dimension" }, { name: "revenue", type: "measure" }, { name: "units", type: "measure" }]
    * columnFacets = [["units", "region"]]
    * data         = [[120, 105], ["Europe", "Asia"]]
-   *
-   * // the field behind column 0, found by its facet label
-   * const field = viewModel.schema!.find((f) => f.name === viewModel.columnFacets[0][0]);   // units, a measure
    *
    * // Pivot: region on rows, quarter on columns, revenue as the values
    * schema       = [{ name: "region", type: "dimension" }, { name: "quarter", type: "dimension" }, { name: "revenue", type: "measure" }]
@@ -156,7 +163,7 @@ export abstract class GridDataViewModel {
    * ```
    */
   schema?: DataSchema[];
-  /** MetaState container for this viewmodel instance. See [`MetaState`](/docs/api-references/type-references#metastate). */
+  /** MetaState container for this viewmodel instance. See {@link MetaState}. */
   readonly metaState: MetaState = new MetaState();
   metadata: ViewModelMetadata;
 
@@ -242,7 +249,7 @@ export abstract class GridDataViewModel {
    * Creates a blank viewmodel with no data, no columns, and no facets. The only state where `isDataLoaded()` returns `false`.
    * Fill it later via `updateData`.
    * Use this function to create a viewmodel to set up the viewmodel while the data is in flight.
-   * @param params - Grid configuration to apply up front. `options` survives the first `updateData` even when that call omits it.
+   * @param params - Grid configuration to apply up front.
    */
   static createBlank<T extends GridDataViewModel>(
     this: new (params: ViewModelInitParams & { data: any[][]; columnFacets: FacetData }) => T,
@@ -284,20 +291,25 @@ export abstract class GridDataViewModel {
     this.#dataLoaded = false;
   }
 
-  /** Called by `reset()` to perform subclass related resetting. */
+  /**
+   * Called by `reset()`, which already resets most of the viewmodel. Subclasses use this to reset anything they
+   * allocate themselves.
+   */
   protected abstract applyReset(): void;
 
   /**
-    * `true` when the loaded data has no rows. Here data loading is completed but there is no rows in the data.
-    * This is different than `isDataLoaded` where the data loading to viewmodel is not done yet.
-    * For a blank ViewModel, this returns true because it’s empty by definition.
+    * `true` when the viewmodel holds no rows, whether or not data has been loaded.
+    * Use it together with `isDataLoaded` to tell loaded data with no rows apart from data not loaded yet:
+    * ```ts
+    * const noRows = viewModel.isDataLoaded() && viewModel.isEmpty();
+    * ```
     */
   isEmpty(): boolean {
     return this.#numRows === 0;
   }
 
   /** 
-    * Detcts a blank viewmodel where data is not loaded yet.
+    * Detects a blank viewmodel where data is not loaded yet.
     * `false` only for a viewmodel produced by `createBlank()` or `reset()` that has not been filled since.
     */
   isDataLoaded(): boolean {
@@ -305,7 +317,7 @@ export abstract class GridDataViewModel {
   }
 
   /**
-   * Updates pagination state. See the `GridDataViewModel` class documentation for what these parameters hold.
+   * Updates pagination state.
    * @param totalRows - Total rows in the full dataset, or `undefined` to default to `numRows`.
    * @param offsetTop - Number of rows before the loaded contiguous block, or `undefined` to default to `0`.
    */
@@ -315,33 +327,16 @@ export abstract class GridDataViewModel {
   }
 
   /**
-   * Init the viewmodel with `GridDataViewModelOptions`.
+   * Applies the viewmodel config: rendering options and schema.
    *
-   * The options you pass replace the previously remembered options in full; there is no per-key merge with the previous options. Missing fields are filled from the defaults, not from the previous options. Passing `undefined` reuses the remembered options.
+   * Options you pass replace the previously remembered options in full; there is no per-key merge with the previous options. Missing fields are filled from the defaults, not from the previous options. Passing `undefined` reuses the remembered options.
    *
-   * Options are not likely to change across data updates, so `init` normally receives the options once, at construction, and every later data update reuses them (`options` is `undefined`). You can still override them during a data update by passing new options.
-   *
-   * Defaults applied, as seen on the viewmodel afterwards:
-   *
-   * `viewModel.vTrackDefs[col]` - one entry per column of `data`:
-   * - `renderer`: `textRenderer`
-   * - `colSize`: `{ strategy: "max-cell" }`
-   * - `valueFormatter`: the `valueFormatter` of the deepest column facet level that defines one, otherwise absent
-   *
-   * `viewModel.facetDefs.col[level]` and `viewModel.facetDefs.row[level]` - one entry per facet level:
-   * - `text`: `""`
-   * - `headerRenderer`: `defaultFacetHeaderRenderer`
-   * - `trackRenderer`: `defaultFacetRenderer`
-   * - `facetField`, `meta`, `pseudo`, `colSize`, `groupSchema`, `valueFormatter`: absent unless given
-   * - entries beyond the number of facet levels are dropped
-   *
-   * `viewModel.facetDefs.axis`: `"col"`
-   *
-   * Static sizing is all or nothing. If any column or row facet has `colSize.strategy === "static"`, every other column and row facet is set to `{ strategy: "static", width: 1, unit: "fr" }` and `viewModel.hasStaticStrategy` is `true`.
-   * @param options - Rendering options, or `undefined` to reuse the remembered ones (defaults when none were ever passed).
+   * Options and schema are not likely to change across data updates, so `init` normally receives them once, at construction, and every later data update reuses them. You can still override either during a data update by passing it.
+   * @param params - Viewmodel config. A field left out keeps its current value.
    */
-  protected init(options: GridDataViewModelOptions | undefined): void {
-    this.#rawOptions = options ?? this.#rawOptions;
+  protected init(params: ViewModelInitParams | undefined): void {
+    if (params?.schema !== undefined) this.schema = params.schema;
+    this.#rawOptions = params?.options ?? this.#rawOptions;
     this.#resolvedOptions = this.#resolveOptions(this.#rawOptions);
   }
 
@@ -415,17 +410,33 @@ export abstract class GridDataViewModel {
     return defs;
   }
 
-  /** Resolved per-column rendering configuration. One entry per column in `data`. */
+  /**
+   * Per-column rendering configuration with defaults filled in. One entry per column in `data`.
+   *
+   * Defaults:
+   * - `renderer`: `textRenderer`
+   * - `colSize`: `{ strategy: "max-cell" }`
+   * - `valueFormatter`: the `valueFormatter` of the deepest column facet level that defines one, otherwise absent
+   */
   get vTrackDefs(): ResolvedVTrackDef[] {
     return this.#resolvedOptions.vTrackDefs;
   }
 
-  /** Resolved facet rendering configuration for row and column facet levels. */
+  /**
+   * Row and column facet rendering configuration with defaults filled in. One entry per facet level.
+   *
+   * Defaults:
+   * - `text`: `""`
+   * - `headerRenderer`: `defaultFacetHeaderRenderer`
+   * - `trackRenderer`: `defaultFacetRenderer`
+   * - `colSize` on a row facet level: absent, which the grid sizes as `"max-cell"`
+   * - `axis`: `"col"`
+   */
   get facetDefs(): ResolvedOptions["facetDefs"] {
     return this.#resolvedOptions.facetDefs;
   }
 
-  /** `true` if any column or facet uses `"static"` sizing strategy. When true, all columns/facets use static sizing. */
+  /** `true` if any column or row facet uses the `"static"` sizing strategy. Every other column and row facet is then set to `{ strategy: "static", width: 1, unit: "fr" }`. */
   get hasStaticStrategy(): boolean {
     return this.#resolvedOptions.hasStaticStrategy;
   }
@@ -433,7 +444,7 @@ export abstract class GridDataViewModel {
   /**
    * Overrides the column sizing strategy for a single column.
    * @param colIndex - The column index to update.
-   * @param colSize - The new [`ColAutoSizeConfig`](/docs/api-references/type-references#colautosizeconfig) to apply.
+   * @param colSize - The new sizing strategy to apply.
    */
   setColSize(colIndex: number, colSize: ResolvedVTrackDef["colSize"]): void {
     this.#resolvedOptions.vTrackDefs[colIndex].colSize = colSize;
@@ -493,7 +504,7 @@ export abstract class GridDataViewModel {
    * @param y0 - Start row index (inclusive).
    * @param x1 - End column index (exclusive).
    * @param y1 - End row index (exclusive).
-   * @returns A [`BaseSliceResult`](/docs/api-references/type-references#basesliceresult) with `data` in column-major format and `columnFacets` transposed to `[colIndex][level]`.
+   * @returns `data` in column-major format and `columnFacets` transposed to `[colIndex][level]`.
    */
   protected sliceBase(x0: number, y0: number, x1: number, y1: number): BaseSliceResult {
     if (x0 === x1 && y0 === y1) {
@@ -535,19 +546,19 @@ export abstract class GridDataViewModel {
   }
 
   /**
-   * Returns a slice of data for the given range. Subclasses must implement this and return the data relevant to their row axis. This method is called from `getViewportData`.
+   * Returns a slice of data for the given range. Subclasses must implement this and return the data relevant to their row axis.
    *
    * Not meant to be used as a public API. It is kept public only so that tests can call it. Use `getViewportData` instead, with `{ peek: true }` to read a range without changing the viewport.
+   * @internal
    * @param x0 - Start column index (inclusive).
    * @param y0 - Start row index (inclusive).
    * @param x1 - End column index (exclusive).
    * @param y1 - End row index (exclusive).
-   * @returns A subclass-specific slice result ([`PivotSliceResult`](/docs/api-references/type-references#pivotsliceresult) or [`FlatSliceResult`](/docs/api-references/type-references#flatsliceresult)).
    */
   abstract getSlice(x0: number, y0: number, x1: number, y1: number): BaseSliceResult;
 
   /**
-   * Returns the data slice for columns `x0` to `x1 - 1` and rows `y0` to `y1 - 1`, as a [`BaseSliceResult`](/docs/api-references/type-references#basesliceresult). The renderer calls it on every render cycle with the visible range, and a debounced `viewportDataChange` fires when the range changes. Glue code does not need to call it. A renderer that reads cells other than its own passes `{ peek: true }`.
+   * Returns the data slice for columns `x0` to `x1 - 1` and rows `y0` to `y1 - 1`. The renderer calls it on every render cycle with the visible range, and a debounced `viewportDataChange` fires when the range changes. Glue code does not need to call it. A renderer that reads cells other than its own passes `{ peek: true }`.
    *
    * The result is cut to the requested range and indexed relative to it, so `data[0][0]` is the cell at `x0`, `y0`. Two things differ from how the viewmodel stores them:
    * - Facets are transposed. The viewmodel stores `columnFacets[level][colIndex]`; the result has `columnFacets[colIndex][level]`, one array per column holding its value at every level. Row facets come back the same way for a pivot, `rowFacets[rowIndex][level]`. For a flat table `rowFacets` is a plain list with one label per row, and `rowMeta` is unpacked from bytes into `{ depth, isLeaf, isExpanded }` objects. Without row facets `rowFacets` is an empty array, and so is `rowMeta` for a flat table without row metadata.

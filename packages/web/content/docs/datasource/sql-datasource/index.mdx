@@ -5,8 +5,6 @@ description: Abstract base class for SQL-backed data sources that adds data load
 
 `SqlDataSource` is an abstract class that builds on top of [DataSource](/grid/docs/datasource). It defines a common abstraction to connect to WASM-based SQL-supported data sources in the browser (like DuckDB WASM or PGLite) and run SQL against them by fixing `execute(sql: string)` to `string`.
 
-<auto-class-outline path="packages/grid/src/datamodel/sql-datasource.ts" name="SqlDataSource" title="Outline" />
-
 On top of query execution, it adds two data loading methods: `loadData()` for in-memory arrays and `loadDataFromURL()` for fetching JSON or CSV from a URL and loading to WASM-based sources in the browser.
 
 <Callout title="Recommendation" type="info">
@@ -50,7 +48,7 @@ Under the hood, `loadData()` does this:
 1. Batch-inserts the data using Apache Arrow in a table
 2. Casts each column to its target type (e.g. `INTEGER`, `DOUBLE`, `TIMESTAMP`) based on the schema
 
-See the full <a href="#api-reference">API Reference</a> for all `loadData()` options.
+See the full [API Reference](dist/datamodel/sql-datasource.d.ts#SqlDataSource) for all `loadData()` options.
 
 ## Loading data from a URL with `loadDataFromURL()`
 
@@ -254,9 +252,3 @@ class PGLiteDataSource extends SqlDataSource {
 <Callout title="Performance note" type="warn">
   This example uses row-by-row inserts since PGLite doesn't support Arrow ingestion natively. For large datasets this will be slower than DuckDB WASM which accepts Arrow tables directly. Consider DuckDB WASM unless you specifically need Postgres compatibility.
 </Callout>
-
-## API Reference
-
-Extends [DataSource](/grid/docs/datasource#api-reference).
-
-<auto-type-table path="packages/grid/src/datamodel/sql-datasource.ts" name="SqlDataSource" />

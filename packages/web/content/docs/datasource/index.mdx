@@ -5,8 +5,6 @@ description: Connects to a data source and executes downstream commands to fetch
 
 `DataSource<T>` is the interface for running a command against a real data source.
 
-<auto-class-outline path="packages/grid/src/datamodel/datasource.ts" name="DataSource" title="Outline" />
-
 The command type is `T`.
 
 - for SQL-based sources, `T` is usually `string`
@@ -30,7 +28,7 @@ await apiDataSource.execute({
 });
 ```
 
-A single `DataSource` instance can be shared by multiple <Term id="consumer-of-datasource">consumers</Term>. Use `addRef()` and `release()` to manage that <Term id="lifecycle">lifecycle</Term>. See the <a href="#api-reference">API Reference</a> for details.
+A single `DataSource` instance can be shared by multiple <Term id="consumer-of-datasource">consumers</Term>. Use `addRef()` and `release()` to manage that <Term id="lifecycle">lifecycle</Term>. See the [API Reference](dist/datamodel/datasource.d.ts#DataSource) for details.
 
 ## Responsibilities
 
@@ -151,8 +149,3 @@ const model = new InMemoryJsDataModel(schema, ds);
 
 3. The grid calls the data model functions which in turn calls `dataSource.execute(...)`.
 4. The data source returns rows.
-
-
-## API Reference
-
-<auto-type-table path="packages/grid/src/datamodel/datasource.ts" name="DataSource" />

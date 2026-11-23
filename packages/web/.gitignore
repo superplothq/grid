@@ -7,4 +7,5 @@ next-env.d.ts
 .source/
 /public/samples/
 /public/grid/agents.md
+/public/grid/api/
 /lib/generated/

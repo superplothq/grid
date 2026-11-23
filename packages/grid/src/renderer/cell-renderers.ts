@@ -2,12 +2,11 @@ import { scaleLinear } from "d3-scale";
 import { line, curveCatmullRom } from "d3-shape";
 import { FacetCellRenderer, FacetHeaderRenderer, ValueCellDataContext } from "./types";
 
-// #region cell-renderer
 /**
- * DOM-side context passed to various renderers (e.g. `CellRenderer`): where to draw and how to recognise the cell again.
+ * DOM-side context for a cell: where to draw and how to recognise the cell again.
  */
 export interface RendererContext {
-  /** The cell element to render into. Styles set on it stay until the cell is reused for other content. */
+  /** The cell container element to render into. Styles set on it stay until the cell is reused for other content. */
   container: HTMLElement;
   /** Identity of the cell across render cycles. Cells are pooled and reused while scrolling, so a renderer that keeps per-cell state (e.g. a React root mounted on `container`) should store it under this key. */
   key: string;
@@ -39,7 +38,6 @@ export interface RendererContext {
  * @typeParam T - The type of the value this renderer accepts.
  */
 export type CellRenderer<T> = (data: T, dataCtx: ValueCellDataContext, ctx: RendererContext) => string | HTMLElement | HTMLElement[] | void;
-// #endregion cell-renderer
 
 export const defaultFacetRenderer: FacetCellRenderer = (data) => {
   return data == null ? "" : String(data);

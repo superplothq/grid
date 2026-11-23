@@ -1,0 +1,24 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "name": "@superplot/grid",
+  "entryPoints": ["src/index.ts", "src/renderer/index.ts"],
+  "tsconfig": "tsconfig.json",
+  "out": "../web/public/grid/api",
+  "readme": "none",
+  "hostedBaseUrl": "https://superplot.dev/grid/api/",
+  "navigationLinks": {
+    "Docs": "/grid/docs/",
+    "GitHub": "https://github.com/superplothq/grid"
+  },
+  "customCss": "../web/typedoc/theme.css",
+  "customJs": "../web/typedoc/theme.js",
+  "plugin": ["../web/typedoc/link-reference-docs.mjs"],
+  "excludePrivate": true,
+  "excludeProtected": true,
+  "excludeInternal": true,
+  "validation": {
+    "notExported": true,
+    "invalidLink": true,
+    "notDocumented": false
+  }
+}

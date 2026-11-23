@@ -54,8 +54,6 @@ There are two abstract base classes, one for each orientation:
 
 Vertical fixtures occupy a column on the left or right edge of the grid. They scroll vertically with data rows but stay fixed horizontally.
 
-<auto-class-outline path="packages/grid/src/renderer/fixture-proto.ts" name="PVerticalFixture" title="Outline" />
-
 - `getCellsToRender` - called on each render cycle with the current viewport. Returns DOM nodes to append to the grid container. Use `this.placeCellInDom`, injected by the layout through the constructor, to create or reuse cells. A subclass that declares its own constructor must forward the constructor arguments to `super`.
 - `headerCell` - renders the fixture's header cell in the column facet area (the corner where column headers and the fixture column intersect). Return `null` to skip the header.
 - `colSize` - controls the column width strategy. Defaults to `"max-cell"` (auto-size to content).
@@ -63,8 +61,6 @@ Vertical fixtures occupy a column on the left or right edge of the grid. They sc
 ### PHorizontalFixture (top/bottom)
 
 Horizontal fixtures occupy a row at the top or bottom edge of the grid. They scroll horizontally with data columns but stay fixed vertically.
-
-<auto-class-outline path="packages/grid/src/renderer/fixture-proto.ts" name="PHorizontalFixture" title="Outline" />
 
 - `getHeight` - returns the fixture's row height in pixels. Called during measurement to calculate the grid's total height.
 - `getCellsToRender` - same as vertical fixtures; called each render cycle.

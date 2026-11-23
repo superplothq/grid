@@ -7,8 +7,6 @@ description: SQL implementation of PivotTableDataModel that translates the DimSp
 
 This implementation targets in-browser WASM SQL engines (like [DuckDB WASM](/grid/docs/datasource/sql-datasource/duckdb-wasm-datasource)) where the grid runs queries locally in the browser. If your data lives behind an API that connects to a full SQL server (Postgres, BigQuery, Redshift, Snowflake etc.), you can use this class as a reference for how to translate the `DimSpec` tree into SQL and build your own [`PivotTableDataModel`](/grid/docs/datamodel/pivot-table-datamodel#implementing-a-pivottabledatamodel) subclass that generates server-compatible queries.
 
-<auto-class-outline path="packages/grid/src/datamodel/sql-pivot-table-datamodel.ts" name="SqlPivotTableDataModel" title="Outline" exclude="PivotTableDataModel" />
-
 ## Constructor
 
 ```ts
@@ -321,7 +319,3 @@ The return value is a `PivotRawDataFromSource` with dimension columns first, the
 - **`group` mode** - runs a single query grouping all fields together: `SELECT f1, f2 FROM "table" GROUP BY f1, f2 ORDER BY MIN(rowid)`. Returns observed combinations across fields.
 
 Both modes respect optional filters passed in `query.filters`.
-
-## API Reference
-
-Extends [PivotTableDataModel](/grid/docs/datamodel/pivot-table-datamodel#api-reference).

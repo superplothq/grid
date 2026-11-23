@@ -5,7 +5,6 @@ import { SampleConversation } from '@/components/docs/sample-conversation';
 import { DocDiagram } from '@/components/docs/doc-diagram';
 import { PivotDemo } from '@/components/docs/pivot-demo';
 import { Pill } from '@/components/docs/pill';
-import { TypeTable } from '@/components/docs/type-table';
 import { Term } from '@/components/docs/term';
 import { Mermaid } from '@/components/docs/mermaid';
 import { UsagePattern } from '@/components/docs/usage-pattern';
@@ -21,7 +20,6 @@ export function getMDXComponents(components?: MDXComponents) {
     DocDiagram,
     PivotDemo,
     Pill,
-    TypeTable,
     Term,
     Mermaid,
     UsagePattern,

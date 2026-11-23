@@ -7,8 +7,6 @@ description: SQL implementation of StandardTableDataModel that translates the IR
 
 This implementation targets in-browser WASM SQL engines (like [DuckDB WASM](/grid/docs/datasource/sql-datasource/duckdb-wasm-datasource)) where the grid runs queries locally in the browser. If your data lives behind an API that connects to a full SQL server (Postgres, BigQuery, Redshift, Snowflake etc.), you can use this class as a reference for how to translate the IR into SQL and build your own [`StandardTableDataModel`](/grid/docs/datamodel/standard-table-datamodel#implementing-a-standardtabledatamodel) subclass that generates server-compatible queries.
 
-<auto-class-outline path="packages/grid/src/datamodel/sql-standard-table-datamodel.ts" name="SqlStandardTableDataModel" title="Outline" exclude="StandardTableDataModel" />
-
 ## Constructor
 
 ```ts
@@ -186,7 +184,3 @@ ORDER BY "revenue" DESC, "city" ASC
 - Sorting by another aggregated field (a column with `aggregateFn` in its schema): `ORDER BY SUM("quantity") ASC`. Fields without `aggregateFn` are silently skipped in grouped mode
 
 If no sort entries are provided and a group field exists, the model defaults to `ORDER BY "groupField"` to ensure consistent ordering.
-
-## API Reference
-
-Extends [StandardTableDataModel](/grid/docs/datamodel/standard-table-datamodel#api-reference).

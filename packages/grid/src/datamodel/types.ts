@@ -4,13 +4,15 @@ import type { DataSource } from "./datasource";
 
 // TODO [Later] remember there might be custom aggregate function as well
 //   (those functions will be registered separately and the name will be used here)
-// #region aggregate-fn
+/**
+ * The aggregation run on a measure when its data is fetched grouped, for example for a pivot cell or a group row.
+ * The schema sets it per measure, and the query that fetches the data applies it. A UI can let the user pick a
+ * different aggregation for a measure; changing it in the schema and fetching again returns the newly
+ * aggregated data.
+ */
 type AggregateFn = "sum" | "avg" | "count" | "min" | "max";
-// #endregion aggregate-fn
 
-// #region sort-direction
 export type SortDirection = "asc" | "desc" | "noop";
-// #endregion sort-direction
 
 /**
  * A single sort instruction. The `sort` array in [`StandardDataFetchAndTransformIR`](/docs/api-references/type-references#getrowsir) is ordered - earlier entries take priority (multi-sort).
@@ -24,9 +26,27 @@ export interface SortEntry {
   by?: string;
 }
 
-// #region schema-subtype
+/**
+ * Adds detail to a field's `type`. `type` only sorts a field into `"measure"` or `"dimension"`, which says how the
+ * grid uses it (aggregate it, or group by it) but not what kind of values it holds. A dimension can be a free-text
+ * label or a date, and a measure can be a count or an amount. The subtype records that, so storage, filtering and
+ * UI can treat each kind of value differently: a date needs date parsing and a date range filter, while a label
+ * needs a list of distinct values.
+ *
+ * - `"nominal"` - a dimension whose values are labels with no order or arithmetic, such as a region or product
+ *   name. Stored as text (`VARCHAR`). A filter offers the distinct values to pick from. This is the default for a
+ *   dimension without a subtype.
+ * - `"temporal"` - a dimension whose values are points in time, such as an order date. Stored as `TIMESTAMP`,
+ *   parsed from the raw string with `datetimeFormat` when one is given. A filter works on a date range (earliest
+ *   and latest value) instead of distinct values, so a UI can offer a date picker or before / after / between.
+ * - `"integer"` - a measure whose values are whole numbers, such as a unit count. Stored as `INTEGER`.
+ * - `"decimal"` - a measure whose values can have a fraction, such as revenue. Stored as `DOUBLE`. This is the
+ *   default for a measure without a subtype.
+ *
+ * Both measure subtypes filter on a numeric range (min and max). When a measure has no subtype, it can be worked
+ * out from the column's values: whole numbers give `"integer"`, anything else `"decimal"`.
+ */
 export type SchemaSubtype = "temporal" | "nominal" | "integer" | "decimal";
-// #endregion schema-subtype
 
 /**
  * Defines the semantic role and behavior of a column — whether it holds values to aggregate (measure) or categories to group by (dimension), how its raw values should be parsed and stored, and what operations are valid on it.
@@ -42,7 +62,7 @@ export interface Schema {
    */
   type: "measure" | "dimension";
   /**
-   * Optional refinement that controls SQL type casting and filtering behavior. See [SchemaSubtype](/docs/api-references/type-references#schemasubtype).
+   * Optional refinement that controls SQL type casting and filtering behavior. See `SchemaSubtype`.
    *
    * | Subtype | Valid for type | Behavior |
    * | --- | --- | --- |
@@ -59,16 +79,14 @@ export interface Schema {
    * Uses [strptime format codes](https://duckdb.org/docs/sql/functions/dateformat.html) — e.g. `"%Y-%m-%d"` parses `"2024-03-15"`, `"%m/%d/%Y %H:%M"` parses `"03/15/2024 14:30"`.
    */
   datetimeFormat?: string;
-  /** Aggregate function for measures. Defaults to `"sum"` if not specified. See [AggregateFn](/docs/api-references/type-references#aggregatefn). */
+  /** Aggregate function for measures. See `AggregateFn`. When absent, a pivot sums the measure, while a grouped flat table leaves it empty on group rows. */
   aggregateFn?: AggregateFn;
   /** Cardinality hint for dimensions: `"low"` for few unique values, `"high"` for many. Upstream consumers can use this to pick appropriate UI — e.g. a dropdown for low cardinality vs. a search input for high cardinality. */
   cardinality?: "low" | "high";
 }
 
 /**
- * A named column definition that extends `Schema` with an identifier.
- *
- * This is the primary type used throughout the grid to describe columns —
+ * A named column definition that is primarily used throughout the grid to describe columns —
  * in datasource, datamodel, and grid configuration.
  */
 export interface DataSchema extends Schema {
@@ -154,9 +172,7 @@ export interface ScalarFilter {
   value: string | string[] | number | number[] | null;
 }
 
-// #region date-part
 export type DatePart = "year" | "month" | "day" | "hour" | "minute" | "second" | "quarter" | "week";
-// #endregion date-part
 
 /**
  * Extends [`ScalarFilter`](/docs/api-references/type-references#scalarfilter) for filtering on a specific part of a date/timestamp column. Adds a `part` field that extracts a [`DatePart`](/docs/api-references/type-references#datepart) (year, month, day, etc) from the column before applying the operator. This enables queries like "year = 2024" or "month between 3 and 6" that are not possible with a plain `ScalarFilter` on the raw timestamp value.
@@ -168,12 +184,10 @@ export interface DatePartScalarFilter extends ScalarFilter {
   part: DatePart;
 }
 
-// #region domain-values
 export type ColumnRangeValues =
   | { type: "categorical"; values: string[] }
   | { type: "range"; min: number; max: number }
   | { type: "temporal"; min: string; max: string };
-// #endregion domain-values
 
 /**
  * Filters on combinations of multiple columns. Each entry in `value` is a tuple that must match across all `fields`. For example, `fields: ["region", "country"], op: "in", value: [["Europe", "Germany"], ["Europe", "France"]]` includes only rows where region/country is one of those exact pairs.
@@ -223,7 +237,7 @@ export interface PivotFilterQuery {
 export interface Measure {
   /** Column name of the measure field. */
   field: string;
-  /** Aggregation function to apply. See [AggregateFn](/docs/api-references/type-references#aggregatefn). Defaults to `"sum"` if not specified in the schema. */
+  /** Aggregation function to apply. See `AggregateFn`. Defaults to `"sum"` if not specified in the schema. */
   aggregation: AggregateFn;
   /** Optional [`ScalarFilter`](/docs/api-references/type-references#scalarfilter)s applied to this measure before aggregation. */
   filter: ScalarFilter[];
@@ -551,7 +565,6 @@ export interface ExpandedGroup {
   pages: PageNode[];
 }
 
-// #region pivot-metadata
 
 export interface PivotMetadataResolverInput {
   ir: PivotDataFetchAndTransformIR;
@@ -600,9 +613,7 @@ export interface PivotMetadataPlumbing<T> {
 
 export type PivotMetadataPlumber<T = unknown> = (config: PivotConfig) => PivotMetadataPlumbing<T>;
 
-// #endregion pivot-metadata
 
-// #region standard-table-metadata
 
 export interface StandardRawMetadata {
   [key: string]: unknown;
@@ -680,4 +691,3 @@ export interface StandardMetadataPlumbing {
 
 export type StandardMetadataPlumber = (ir: StandardDataFetchAndTransformIR) => StandardMetadataPlumbing;
 
-// #endregion standard-table-metadata

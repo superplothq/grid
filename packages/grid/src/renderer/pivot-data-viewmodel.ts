@@ -39,7 +39,6 @@ export interface PivotDataViewModelParams extends ViewModelInitParams {
  * Invariants:
  * - `this.data.length === this.vTrackDefs.length`
  * - `this.schema.length` is different - it holds the raw dimension/measure definitions from the dataset (e.g. 5 fields), while `data.length` is the pivoted column count wrt dimensional value after reshaping (e.g. 2 dimensions × 3 measure values = 6 columns).
- * @see [Facet merging](../../docs/reference/viewmodel.md#facet-merging)
  */
 export class PivotDataViewModel extends GridDataViewModel {
   #rowFacets?: FacetData;
@@ -47,8 +46,7 @@ export class PivotDataViewModel extends GridDataViewModel {
   constructor(params: PivotDataViewModelParams) {
     super(params.data, params.columnFacets);
     this.#rowFacets = params.rowFacets;
-    this.schema = params.schema;
-    this.init(params.options);
+    this.init(params);
     if (params.metadata) this.mergeMetadata(params.metadata);
   }
 
@@ -69,8 +67,7 @@ export class PivotDataViewModel extends GridDataViewModel {
   updateData(params: PivotDataViewModelParams): void {
     this.updateBase(params.data, params.columnFacets);
     this.#rowFacets = params.rowFacets;
-    if (params.schema !== undefined) this.schema = params.schema;
-    this.init(params.options);
+    this.init(params);
     if (params.metadata) this.mergeMetadata(params.metadata);
   }
 
@@ -80,9 +77,10 @@ export class PivotDataViewModel extends GridDataViewModel {
   }
 
   /**
-   * Returns a [`PivotSliceResult`](/docs/api-references/type-references#pivotsliceresult) for the given range. Extends the base slice with row facets transposed to `rowFacets[rowIndex][level]`.
+   * Returns the slice for the given range. Extends the base slice with row facets transposed to `rowFacets[rowIndex][level]`.
    *
    * Not meant to be used as a public API. It is kept public only so that tests can call it. Use `getViewportData` instead, with `{ peek: true }` to read a range without changing the viewport.
+   * @internal
    * @param x0 - Start column index (inclusive).
    * @param y0 - Start row index (inclusive).
    * @param x1 - End column index (exclusive).

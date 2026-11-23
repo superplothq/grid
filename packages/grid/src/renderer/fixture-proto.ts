@@ -38,18 +38,18 @@ export default abstract class PFixture {
   };
 }
 
-// #region vertical-fixture
 export abstract class PVerticalFixture extends PFixture {
   #colSize: ColAutoSizeConfig = { strategy: "max-cell" };
+  /**
+   * Width strategy of the fixture.
+   * @defaultValue `{ strategy: "max-cell" }`
+   */
   get colSize(): ColAutoSizeConfig { return this.#colSize; }
   set colSize(value: ColAutoSizeConfig) { this.#colSize = value; }
   abstract headerCell(ctx: HeaderCellContext): HTMLElement | HTMLElement[] | string | null;
 }
-// #endregion vertical-fixture
 
-// #region horizontal-fixture
 export abstract class PHorizontalFixture extends PFixture {
   abstract getHeight(): number;
   headerCell(_ctx: HeaderCellContext): HTMLElement | HTMLElement[] | string | null | undefined { return undefined; }
 }
-// #endregion horizontal-fixture

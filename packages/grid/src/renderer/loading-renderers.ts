@@ -1,4 +1,3 @@
-// #region loading-renderer
 export interface LoadingRendererContext {
   /** The element the loading surface is drawn into. It fills the grid's mount point and carries the theme's CSS custom properties. */
   container: HTMLElement;
@@ -7,7 +6,6 @@ export interface LoadingRendererContext {
 // when the renderer takes ownership of the container element (framework like react createRoot rendering)
 // it returns undefined (void) from the renderer
 export type LoadingRenderer = (ctx: LoadingRendererContext) => string | HTMLElement | HTMLElement[] | void;
-// #endregion loading-renderer
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const HEADER_GRADIENT_ID = "grid-loading-shimmer-header";

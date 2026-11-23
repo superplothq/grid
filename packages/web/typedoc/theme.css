@@ -1,0 +1,23 @@
+:root {
+  --light-color-background: #fcfcfb;
+  --light-color-background-secondary: #f4f4f2;
+  --light-color-background-active: #e3e5e1;
+  --light-color-accent: #e3e5e1;
+  --light-color-active-menu-item: rgba(22, 163, 74, 0.09);
+  --light-color-text: #0b0f0c;
+  --light-color-contrast-text: #0b0f0c;
+  --light-color-text-aside: #6f766f;
+  --light-color-link: #15803d;
+  --light-color-focus-outline: #15803d;
+
+  --dark-color-background: #0a0d0b;
+  --dark-color-background-secondary: #10140f;
+  --dark-color-background-active: #1e241d;
+  --dark-color-accent: #2b332a;
+  --dark-color-active-menu-item: rgba(74, 222, 128, 0.1);
+  --dark-color-text: #edf2ec;
+  --dark-color-contrast-text: #edf2ec;
+  --dark-color-text-aside: #839182;
+  --dark-color-link: #4ade80;
+  --dark-color-focus-outline: #4ade80;
+}

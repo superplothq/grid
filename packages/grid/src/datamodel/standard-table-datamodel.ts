@@ -521,6 +521,9 @@ export abstract class StandardTableDataModel extends DataModel<StandardDataFetch
       return { data, columnFacets, rowFacet, rowMeta: rowMetaBytes ? new Uint8Array(rowMetaBytes) : undefined, options, totalRows, offsetTop: 0 };
     }
 
+    // TODO the block can start at a child row whose ancestor rows are not in it: when an expanded group spans several
+    //      child pages and an earlier one is evicted, the block starts at a later child page. getSelectPath then
+    //      returns paths with undefined entries. Prepend the ancestor rows of the block's first row to the output.
     const { blockStart, blockEnd } = findContiguousPageBlocks(this.pages, cursor);
 
     const offsetTop = this.#computeOffsetTop(this.pages, blockStart, 0);

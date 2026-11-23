@@ -29,7 +29,7 @@ export type GridWin = Window & {
 export type FacetData = (string | null)[][];
 
 /**
- * A rectangular range over the viewmodel's `data`, in column (`x`) and row (`y`) indexes. A consumer passes it to `getViewportData` to ask for a slice, and the viewmodel reports the last one it was asked for through `viewport` and the `viewportDataChange` callback. Start bounds are inclusive, end bounds are exclusive: the range covers columns `x0` to `x1 - 1` and rows `y0` to `y1 - 1`.
+ * A rectangular range over the viewmodel's `data`, in column (`x`) and row (`y`) indexes. The indexes are relative to the data the viewmodel holds: row `0` is the first row of the held block, not the first row of the database. `x0` and `y0` are inclusive, `x1` and `y1` are exclusive.
  */
 export interface DataViewport {
   x0: number;
@@ -39,7 +39,12 @@ export interface DataViewport {
 }
 
 /**
- * Per-row grouping state of a flat table, unpacked from the viewmodel's packed row metadata. `depth` is the nesting level of the row, 0 for a top-level group and up to 15. `isLeaf` is `true` for a data row, which cannot be expanded. `isExpanded` is `true` for a group row whose children are currently shown. Reaches a consumer through `FlatSliceResult.rowMeta` and, for facet renderers, `FacetDataContext.flatMeta`. Absent for pivot grids.
+ * Per-row state of a flat table, one per row:
+ * - `depth`: 0 for a top-level row, one more per nesting level, up to 15.
+ * - `isExpanded`: `true` on a row whose children are currently shown.
+ * - `isLeaf`: `true` on a row that cannot be expanded, because it has nothing beneath it.
+ *
+ * Absent for pivot grids.
  */
 export interface FlatRowMeta {
   depth: number;
@@ -48,7 +53,7 @@ export interface FlatRowMeta {
 }
 
 /**
- * Data required for the viewport defined by x0-x1 (columns) and y0-y1 (rows). The viewmodel decides which data to include. This is called a slice.
+ * Data for the viewport defined by x0-x1 (columns) and y0-y1 (rows). The viewmodel decides which data to include. This is called a slice.
  */
 export interface BaseSliceResult {
   /** Total number of rows in the viewmodel (not just the slice). */
@@ -79,7 +84,7 @@ export interface BaseSliceResult {
 }
 
 /**
- * Slice result for pivot grids. Extends [`BaseSliceResult`](/docs/api-references/type-references#basesliceresult) with multi-level row facets.
+ * Slice result for pivot grids. Extends `BaseSliceResult` with multi-level row facets.
  */
 export interface PivotSliceResult extends BaseSliceResult {
   /**
@@ -98,16 +103,15 @@ export interface PivotSliceResult extends BaseSliceResult {
 }
 
 /**
- * Slice result for flat/standard tables. Extends [`BaseSliceResult`](/docs/api-references/type-references#basesliceresult) with single-level row facets and per-row metadata.
+ * Slice result for flat tables. Extends `BaseSliceResult` with single-level row facets and per-row metadata.
  */
 export interface FlatSliceResult extends BaseSliceResult {
-  /** Row facet values for the sliced rows. Group rows have a string label (e.g. `"USA"`); data/leaf rows have `null`. Single level, so no transposition - same shape as the viewmodel's storage. */
+  /** Row labels for the sliced rows, `null` where a row has no label. Which rows carry a label is up to whoever builds the viewmodel. Single level, so no transposition - same shape as the viewmodel's storage. */
   rowFacets: (string | null)[];
-  /** Unpacked row metadata for the sliced rows. See [`FlatRowMeta`](/docs/api-references/type-references#flatrowmeta). */
+  /** Unpacked row metadata for the sliced rows. */
   rowMeta: FlatRowMeta[];
 }
 
-// #region col-auto-size-config
 /**
  * Fields shared by every column sizing strategy. Use one of the concrete strategy types through `ColAutoSizeConfig` rather than this interface directly.
  */
@@ -119,9 +123,9 @@ export interface IColAutoSize {
 }
 
 /**
- * Content-sized column. The width follows the widest visible cell, header cells included unless `excludeColumnFacets` is set. This is the default for data columns, row facet tracks and vertical fixtures.
+ * Content-sized column. The width follows the widest visible cell, header cells included unless `excludeColumnFacets` is set.
  *
- * How the width behaves while scrolling is decided by `GridConfig.columnAutosizingStrategyOnScroll`: with `"max-seen"` (default) the column keeps the widest width seen so far and only grows; with `"dynamic"` it is re-measured every frame and may shrink when wide content scrolls out.
+ * How the width behaves while scrolling is decided by `GridConfig.columnAutosizingStrategyOnScroll`: with `"max-seen"` the column keeps the widest width seen so far and only grows; with `"dynamic"` it is re-measured every frame and may shrink when wide content scrolls out.
  */
 export interface IColAutoSizeStrategyMaxCell extends IColAutoSize {
   strategy: "max-cell";
@@ -130,7 +134,7 @@ export interface IColAutoSizeStrategyMaxCell extends IColAutoSize {
 /**
  * Fixed-width column. No content measurement takes place; the column becomes a CSS grid track of `width` in `unit`.
  *
- * Static sizing is all or nothing. If any data column, row facet or vertical fixture uses it, the viewmodel switches every other data column and row facet to `{ strategy: "static", width: 1, unit: "fr" }`, because fixed and content-measured tracks cannot share one grid.
+ * Static sizing is all or nothing. If any data column, row facet or vertical fixture uses it, every other data column and row facet becomes `{ strategy: "static", width: 1, unit: "fr" }`, because fixed and content-measured tracks cannot share one grid.
  *
  * ```ts
  * { strategy: "static", width: 120, unit: "px" }  // exactly 120px
@@ -165,8 +169,8 @@ export interface IColAutoSizeStrategyClampedWidth extends IColAutoSize {
 }
 
 /**
- * Column sizing configuration. Set it on `VTrackDef.colSize` for a data column, on `FacetDef.colSize` for a row facet track, or on a vertical fixture. One of:
- * - `"max-cell"` - content-sized, the default
+ * Column sizing configuration. One of:
+ * - `"max-cell"` - content-sized
  * - `"clamped-width"` - content-sized within min/max pixel bounds
  * - `"static"` - fixed width in `px`, `fr` or `%`, all or nothing across the grid
  */
@@ -174,7 +178,6 @@ export type ColAutoSizeConfig =
   | IColAutoSizeStrategyMaxCell
   | IColAutoSizeStrategyClampedWidth
   | IColAutoSizeStrategyStatic;
-// #endregion col-auto-size-config
 
 /**
  * Turns a raw cell value into the text a cell renderer receives. Return `undefined` to keep the raw value, or `null` to hand the renderer an empty value. `ctx` gives the cell's coordinates and the viewmodel, so a formatter can look up metadata or neighbouring values.
@@ -195,12 +198,13 @@ export type ColAutoSizeConfig =
  *   facetDefs: { row: [], col: [{ valueFormatter: numbersOnly }], axis: "col" },
  * };
  * ```
+ * TODO[doc]
  * @see [Grid value formatter](../../docs/reference/grid-value-formatter.md)
  */
 export type ValueFormatter<T = any> = (val: T, ctx: ValueCellDataContext) => string | null | undefined;
 
 /**
- * Rendering configuration for one vertical track, i.e. one column of data cells. `GridDataViewModelOptions.vTrackDefs[col]` configures column `col` of the viewmodel's `data`. Every field is optional; `GridDataViewModel.init` fills the defaults and produces a `ResolvedVTrackDef`.
+ * Rendering configuration for one vertical track, i.e. one column of data cells. `GridDataViewModelOptions.vTrackDefs[col]` configures column `col` of the viewmodel's `data`. Every field is optional.
  *
  * A track is the lowest level of column. Column facets may group several tracks under a shared header (e.g. "Q1" spanning "revenue" and "cost"), but this configuration does not apply to the group; it applies only to the lowest level, the track.
  * @typeParam T - The type of the values in this column, as passed to `renderer`, `valueFormatter` and `sampleData`.
@@ -208,19 +212,18 @@ export type ValueFormatter<T = any> = (val: T, ctx: ValueCellDataContext) => str
 export interface VTrackDef<T = any> {
   /** A cell content renderer */
   renderer?: CellRenderer<T>;
-  /** Fixed row height in pixels for this column. When absent, the layout measures the height by rendering `sampleData` (or the column's first value). The tallest column wins for the whole grid. */
+  /** Row height in pixels for this column. By default the layout measures the content height. Set it only when the content height cannot be measured. The tallest column wins for the whole grid. */
   cellHeight?: number;
   /** Representative value the layout renders off-screen to measure cell height and content width. Only use it when the first row is not representative, e.g. a sparkline column whose first value is empty. */
   sampleData?: T;
   /** Column width strategy. */
   colSize?: ColAutoSizeConfig;
-  /** Optional formatter for this column's values. The viewmodel only stores it; the consumer decides when to apply it. For example: The grid's layout applies it to each data cell and hands the result to `renderer` in place of the raw value, which stays available as `ctx.rawValue`. When absent, the column inherits the `valueFormatter` of the deepest column facet level that defines one. */
+  /** Optional formatter for this column's values. The viewmodel only stores it; the consumer decides when to apply it. For example: The grid's layout applies it to each data cell and hands the result to `renderer` in place of the raw value, which stays available as `ctx.rawValue`. */
   valueFormatter?: ValueFormatter<T>;
 }
 
 type El = HTMLElement | HTMLElement[] | string;
 
-// #region facet-cell-renderer
 /**
  * DOM-side context passed to a `FacetCellRenderer`: where to draw and how to trigger a redraw.
  */
@@ -288,16 +291,19 @@ export type FacetCellRenderer<T = string> = (
   dataCtx: FacetDataContext,
   ctx: FacetRendererContext
 ) => FacetCellContent | El | void;
-// #endregion facet-cell-renderer
 
-// #region facet-header-renderer
 /**
  * Context passed to a `FacetHeaderRenderer`: which header cell is being drawn, where to draw it and how to trigger a redraw.
  */
 export interface HeaderCellContext {
-  /** The viewmodel the cell belongs to. */
+  /** The viewmodel being used currently */
   viewModel: GridDataViewModel;
-  /** The header row the cell sits in, counted from the top. For a column facet header this is its facet level. For a row facet header it is the header row the corner layout placed it in, which under `axis: "col"` is the same last row for every row facet level, so it does not identify the row facet level; bind that per level when creating the renderer instead. */
+  /**
+   * The header row the cell sits in, counted from the top.
+   * - Column facet header: one header row per level, so this equals its facet level.
+   * - Row facet header: all of them sit side by side in the same header row, so this is the same for every level.
+   *   To know the level, create one renderer per row facet level.
+   */
   level: number;
   /** Identifies the cell across render cycles, as `RendererContext.key` does for data cells. */
   key: string;
@@ -333,33 +339,50 @@ export type FacetHeaderRenderer = (
   text: string,
   ctx: HeaderCellContext
 ) => FacetCellContent | string | HTMLElement | HTMLElement[] | void;
-// #endregion facet-header-renderer
 
 /**
  * Projection state of a pivot facet level, produced by the pivot datamodel. Tells the header renderer whether the level is projected (filtered to a subset of values) and which values are kept.
  */
 export interface FacetMeta {
-  /** Whether the values at this level are expanded to the level below: all of them, some of them, none, or projection not configured for the axis. */
+  /**
+   * Whether the values at this level are expanded to the level below. This supports arbitrary nesting: each value can be
+   * expanded or collapsed on its own, so different branches can be open to different depths.
+   *
+   * Example - rows by region, then country:
+   * ```
+   * ▾ Europe          Europe expanded: its countries are shown
+   *     Germany
+   *     France
+   * ▸ Asia            Asia collapsed: its countries are not fetched
+   * ```
+   * The region level is `SOME_PROJECTED`, with `projectedValues = {"Europe"}`. With both regions expanded it would be
+   * `PROJECTED`, and with neither `NOT_PROJECTED`. When the axis has no projection configured, every level is shown in full
+   * and the state is `PROJECTION_NOT_CONFIGURED`.
+   */
   projectionState: ProjectionState;
   /** The values that are expanded when `projectionState` is `SOME_PROJECTED`. Empty for the other states. */
   projectedValues: Set<string>;
 }
 
 /**
- * Rendering configuration for one facet level: a header row above the data (column facet) or a header column to the left of it (row facet). `GridDataViewModelOptions.facetDefs.col[level]` and `.row[level]` are `Partial<FacetDef>`; `GridDataViewModel.init` fills the defaults so the viewmodel's `facetDefs` always holds complete entries.
+ * Rendering configuration for one facet level: a header row above the data (column facet) or a header column to the left of it (row facet).
  */
 export interface FacetDef {
-  /** Label for the level, rendered in the corner header cell by `headerRenderer`. Also used as the dimension name in matching rules when `facetField` is absent. Defaults to `""`. */
+  /** Label for the level, rendered in the corner header cell by `headerRenderer`. Also used as the dimension name in matching rules when `facetField` is absent. */
   text: string;
-  /** Dimension name that matching rules use for this level in place of `text`, mostly the name of the field in the source. Set it when the header label differs from the field name you want rules to match on. */
+  /** Name of the field in the source for this level, used by matching rules. When absent or `null`, `text` is used instead, so set it only when the label differs from the field name, e.g. `text: "Region"` with `facetField: "region"`. */
   facetField?: string | null;
-  /** Renders the level's header cell in the corner area (e.g. "Region"). Defaults to `defaultFacetHeaderRenderer`. */
+  /** Renders the level's header cell in the corner area (e.g. "Region"). */
   headerRenderer: FacetHeaderRenderer;
-  /** Renders each facet value cell on this level (e.g. "Europe", "Germany"). Defaults to `defaultFacetRenderer`. */
+  /** Renders each facet value cell on this level (e.g. "Europe", "Germany"). */
   trackRenderer: FacetCellRenderer;
-  /** Projection state of this level. Set by the pivot datamodel. */
+  /** Metadata about this facet level. */
   meta?: FacetMeta;
-  /** Marks a synthetic level that has no header of its own. The layout skips pseudo levels when rendering corner header cells. */
+  /**
+   * Marks a level that is not a real dimension, so it gets no header label in the corner. Its values are still drawn.
+   * For example, the level holding measure names ("Revenue", "Cost") under a quarter level has no field of its own to
+   * label it.
+   */
   pseudo?: boolean;
   /** Width strategy for the facet track. Only used for row facet defs - column facets inherit the width of the data track above them. */
   colSize?: ColAutoSizeConfig;
@@ -385,13 +408,13 @@ export interface GridDataViewModelOptions {
     row: Partial<FacetDef>[];
     /** One entry per column facet level, topmost first. Configures the header rows above the data. */
     col: Partial<FacetDef>[];
-    /** Which axis owns the corner cells where row facet columns and column facet rows intersect. `"col"`: column facet headers span across the row facet columns and the row facet headers sit in the last header row. `"row"`: row facet headers span down across the column facet rows. Defaults to `"col"`. */
+    /** Which axis owns the corner cells where row facet columns and column facet rows intersect. `"col"`: column facet headers span across the row facet columns and the row facet headers sit in the last header row. `"row"`: row facet headers span down across the column facet rows. */
     axis: "row" | "col";
   };
 }
 
 /**
- * A `VTrackDef` after `GridDataViewModel.init` has filled the defaults. The viewmodel holds exactly one per column in `data` (`viewModel.vTrackDefs[col]`), so `renderer` and `colSize` are always present. `valueFormatter` is still optional: it is absent when neither the column nor any column facet level defined one.
+ * A `VTrackDef` with defaults filled in, as returned by `viewModel.vTrackDefs`. `renderer` and `colSize` are always present; `valueFormatter` may still be absent.
  */
 export interface ResolvedVTrackDef extends VTrackDef {
   renderer: CellRenderer<any>;
@@ -413,7 +436,6 @@ export interface LayoutFixtureClasses {
   right: PFixtureCls[];
 }
 
-// #region metadata-types
 /**
  * The payload of one metadata entry: a plain object whose keys and values are defined by the consumer. The grid stores and returns it without interpreting it.
  */
@@ -472,9 +494,9 @@ export interface ValueCellMetadata {
 }
 
 /**
- * Metadata attached to a viewmodel: data about the data, such as a column's min/max for heat bars or a per-cell quality flag. The grid does not interpret it. The datamodel (or the viewmodel params) produces it and cell renderers read it back through `viewModel.metadata`; the keys inside each `meta` object are owned by your code.
+ * Metadata attached to a viewmodel. See [Metadata](../../docs/reference/viewmodel.md#metadata).
  *
- * The optional arrays hold the raw entries per target, each pairing grid coordinates with a `MetadataValue`. Consumers should not scan them; the lookup methods are backed by indexes that `GridDataViewModel` rebuilds whenever the arrays change, and return `undefined` when no entry exists for the given coordinates.
+ * Pass metadata by filling the arrays below; read it back with the `get*` methods, which return `undefined` when no entry exists.
  */
 export interface ViewModelMetadata {
   /** Entries for column header cells, addressed by facet `level` and column `index`. */
@@ -505,11 +527,10 @@ export interface ViewModelMetadata {
 }
 
 /**
- * Data-side context per value (drawn in cell): which cell is being drawn and where to look up more about it.
- * (passed to a `CellRenderer`, `ValueFormatter`)
+ * Which data cell is being drawn and where to look up more about it.
  */
 export interface ValueCellDataContext {
-  /** The viewmodel the cell belongs to. Use it to reach `metadata`, `schema`, `metaState` or neighbouring values. */
+  /** The instance of viewmodel that's being used currently.*/
   viewModel: GridDataViewModel;
   /** Row index of the cell within the viewmodel's `data`. With pagination this is the index into the loaded block, not the source row. */
   rowIndex: number;
@@ -518,7 +539,6 @@ export interface ValueCellDataContext {
   /** The value before `valueFormatter` was applied. Same as the value argument when no formatter is set. */
   rawValue: any;
 }
-// #endregion metadata-types
 
 export type FacetPredicate = (dim: string, dimVal: string | null, path: [string, string | null][]) => boolean;
 export type CellPredicate = (value: any) => boolean;

@@ -5,8 +5,6 @@ description: Reshapes flat query results into a 2D pivot grid with row and colum
 
 `PivotTableDataModel` is an abstract class that extends [DataModel](/grid/docs/datamodel). It takes a `PivotConfig` that describes which fields go on rows, which go on columns, and which are measures - then reshapes flat query results into a 2D pivot grid with row facets, column facets, and aggregated data cells.
 
-<auto-class-outline path="packages/grid/src/datamodel/pivot-table-datamodel.ts" name="PivotTableDataModel" title="Outline" exclude="PivotDataViewModelParams" />
-
 
 - `TInput` is fixed to `PivotConfig` - describes the row axis, column axis, filters, and sort
 - `TViewModelData` is fixed to `PivotDataViewModelParams` - the reshaped 2D grid the renderer expects
@@ -530,9 +528,3 @@ The derived class interprets this tree recursively to produce grouped, aggregate
 5. **`none`** - no grouping; just aggregate the measures over all rows.
 
 After grouping, aggregate each measure using its `aggregation` function (`sum`, `avg`, `count`, `min`, `max`). Apply any measure-level filters before aggregation.
-
-## API Reference.
-
-Extends [DataModel](/grid/docs/datamodel#api-reference).
-
-<auto-type-table path="packages/grid/src/datamodel/pivot-table-datamodel.ts" type="Omit<PivotTableDataModel, keyof DataModel<any, any>> & Pick<PivotTableDataModel, 'getViewModelData'>" origname="PivotTableDataModel" />

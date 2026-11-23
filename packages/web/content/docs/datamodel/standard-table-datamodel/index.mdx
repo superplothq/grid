@@ -5,8 +5,6 @@ description: Produces flat rows with optional row grouping, expand/collapse, and
 
 `StandardTableDataModel` is an abstract class that extends [DataModel](/grid/docs/datamodel). It produces flat rows with optional hierarchical row grouping, expand/collapse, and paginated data fetching. It manages an internal page cache to limit how much data the browser holds in memory - since the server typically has far more data than the browser can load at once.
 
-<auto-class-outline path="packages/grid/src/datamodel/standard-table-datamodel.ts" name="StandardTableDataModel" title="Outline" exclude="GridDataViewModelOptions" />
-
 - `TInput` is fixed to `StandardDataFetchAndTransformIR` - a query describing which rows to fetch (range, grouping, projection, sort, filter)
 - `TViewModelData` is fixed to `FlattenedDataViewModelParams` - the flat row structure the renderer expects
 
@@ -190,9 +188,3 @@ Use `getExpandedPaths()` to get all currently expanded group paths:
 const paths = model.getExpandedPaths();
 // e.g. [["USA"], ["USA", "California"], ["Germany"]]
 ```
-
-## API Reference
-
-Extends [DataModel](/grid/docs/datamodel#api-reference).
-
-<auto-type-table path="packages/grid/src/datamodel/standard-table-datamodel.ts" type="Omit<StandardTableDataModel, keyof DataModel<any, any> | 'topLevelRowCount' | 'setViewModelOptions'> & Pick<StandardTableDataModel, 'getViewModelData'>" origname="StandardTableDataModel" />
