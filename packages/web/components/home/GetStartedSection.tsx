@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { CopyButton } from '@/components/site/CopyButton';
 import type { StackBarItem } from '@/lib/home-content';
 
 const gridExamplePrompt =
@@ -49,14 +50,12 @@ export function GetStartedSection({
             prompt and paste it in your agent.
           </p>
           <div className="code-copy">
-            <button
-              type="button"
+            <CopyButton
+              text={agentPrompt}
               className="code-copy-button"
-              data-copy-target="get-started-prompt"
+              label="Copy"
               data-track="get_started_copy_install_prompt"
-            >
-              Copy
-            </button>
+            />
             <pre>
               <code id="get-started-prompt">{agentPrompt}</code>
             </pre>
@@ -70,14 +69,12 @@ export function GetStartedSection({
             start from.
           </p>
           <div className="code-copy">
-            <button
-              type="button"
+            <CopyButton
+              text={gridExamplePrompt}
               className="code-copy-button"
-              data-copy-target="get-started-example"
+              label="Copy"
               data-track="get_started_copy_example_prompt"
-            >
-              Copy
-            </button>
+            />
             <pre>
               <code id="get-started-example">{gridExamplePrompt}</code>
             </pre>

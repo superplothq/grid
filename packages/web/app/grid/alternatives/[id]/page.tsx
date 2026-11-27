@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
 import type { ComponentProps } from 'react';
 import { notFound } from 'next/navigation';
+import { AlternativeRail } from '@/components/alternatives/AlternativeRail';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { alternativePath, alternatives, alternativeSlug, getAlternative } from '@/lib/alternatives-source';
+import { copyToAgentPrompt } from '@/lib/home-content';
 import { gridBasePath, siteName, siteUrl } from '@/lib/site-config';
 
 function AlternativeTable(props: ComponentProps<'table'>) {
@@ -69,6 +71,10 @@ export default async function AlternativePage(props: PageProps<'/grid/alternativ
   if (!page) notFound();
 
   const MDX = page.body;
+  const tocItems = page.toc.filter((item) => item.depth === 2);
+  if (page.faq.length > 0) {
+    tocItems.push({ url: '#frequently-asked-questions', title: 'FAQ', depth: 2 });
+  }
 
   return (
     <main className="blog-main">
@@ -87,7 +93,7 @@ export default async function AlternativePage(props: PageProps<'/grid/alternativ
         }}
         faqItems={page.faq}
       />
-      <article>
+      <article className="blog-layout">
         <header className="route-hero blog-hero">
           <h1>{page.title}</h1>
           <p className="blog-meta">
@@ -97,6 +103,7 @@ export default async function AlternativePage(props: PageProps<'/grid/alternativ
           </p>
           <p className="route-hero-lead">{page.lead}</p>
         </header>
+        <AlternativeRail items={tocItems} prompt={copyToAgentPrompt} />
         <div className="blog-body">
           <MDX components={{ a: AlternativeLink, table: AlternativeTable }} />
           {page.faq.length > 0 && (
