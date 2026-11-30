@@ -1,6 +1,9 @@
 import Link from 'next/link';
 import { DiscordIcon, GithubIcon } from '@/components/icons/BrandIcons';
+import { CopyButton } from '@/components/site/CopyButton';
 import { gridDemosPath, ourApproachPath } from '@/lib/site-config';
+
+const startPrompt = 'Make me a grid to surprise me.';
 
 export function Hero({
   copyToAgentPrompt,
@@ -35,14 +38,13 @@ export function Hero({
             <p className="bridge-panel-title">
               <span className="bridge-panel-title-text">Install via your agent</span>
             </p>
-            <button
-              type="button"
+            <CopyButton
+              text={copyToAgentPrompt}
               className="button bridge-copy-button"
-              data-copy-target="agent-prompt"
+              copiedLabel="Copied. Now paste it in your agent."
+              oneLine
               data-track="copy_install_prompt"
-            >
-              Copy prompt
-            </button>
+            />
           </div>
           <ol className="bridge-steps">
             <li>
@@ -53,37 +55,33 @@ export function Hero({
             </li>
             <li>
               Converse with your agent to create a grid for yourself. Here is a start up prompt{' '}
-              <button
-                type="button"
+              <CopyButton
+                text={startPrompt}
                 className="copy-icon-button"
-                data-copy-icon=""
-                data-copy-target="grid-prompt"
+                label={
+                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M16 1H4a2 2 0 0 0-2 2v12h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z" />
+                  </svg>
+                }
+                copiedLabel={
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                }
+                resetAfterMs={1600}
                 data-track="copy_start_prompt"
                 aria-label="Copy prompt"
-              >
-                <svg
-                  className="copy-icon-copy"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
-                  <path d="M16 1H4a2 2 0 0 0-2 2v12h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z" />
-                </svg>
-                <svg
-                  className="copy-icon-check"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M20 6 9 17l-5-5" />
-                </svg>
-              </button>
+              />
               <span id="grid-prompt" className="bridge-highlight bridge-highlight-block">
-                Make me a grid to surprise me.
+                {startPrompt}
               </span>
             </li>
           </ol>

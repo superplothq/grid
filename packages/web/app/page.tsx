@@ -17,19 +17,19 @@ import {
   principles,
   stackItems,
 } from '@/lib/home-content';
-import { discordUrl, githubUrl, gridBasePath, gridDocsPath, siteName, siteUrl } from '@/lib/site-config';
+import { discordUrl, githubUrl, gridDocsPath, homePath, siteName, siteUrl } from '@/lib/site-config';
 
 export const metadata: Metadata = {
   title: `${siteName} - JavaScript grid built for agents`,
   description:
     'Create advanced grids, pivots, and data views using prompts, typed APIs, and composable primitives.',
-  alternates: { canonical: `${siteUrl}${gridBasePath}` },
+  alternates: { canonical: `${siteUrl}${homePath}` },
 };
 
 export default function GridPage() {
   return (
     <main>
-      <JsonLd faqItems={faqItems} breadcrumbs={[{ name: 'Grid', path: gridBasePath }]} />
+      <JsonLd faqItems={faqItems} breadcrumbs={[{ name: 'Grid', path: homePath }]} />
       <div className="first-viewport">
         <Hero copyToAgentPrompt={copyToAgentPrompt} githubUrl={githubUrl} discordUrl={discordUrl} />
         <AgentStackBar agents={agentItems} stacks={stackItems} />

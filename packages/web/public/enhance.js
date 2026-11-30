@@ -12,7 +12,7 @@
     document.querySelectorAll('a[href^="#"]').forEach(function (anchor) {
       // Leave the fumadocs docs TOC anchors alone — fumadocs manages their
       // `data-active` itself, and touching them here causes a hydration mismatch.
-      if (anchor.closest('#nd-docs-layout')) {
+      if (anchor.closest('#nd-docs-layout, .blog-toc')) {
         return;
       }
       var linkPath = decodeURIComponent(anchor.getAttribute('href').slice(1));
@@ -33,48 +33,6 @@
         }
       }
     }
-  }
-
-  function wireCopyButtons() {
-    if (!navigator.clipboard) {
-      return;
-    }
-    document.querySelectorAll('[data-copy-target]').forEach(function (button) {
-      var source = document.getElementById(button.getAttribute('data-copy-target'));
-      if (!source) {
-        return;
-      }
-      document.documentElement.dataset.copyEnhanced = '';
-      var label = button.textContent;
-      var isBridge = button.classList.contains('bridge-copy-button');
-      var isIcon = button.hasAttribute('data-copy-icon');
-      var copiedLabel = isBridge ? 'Copied. Now paste it in your agent.' : 'copied ✓';
-      button.addEventListener('click', function () {
-        var text = source.textContent;
-        if (isBridge || isIcon) {
-          text = text.replace(/\s+/g, ' ').trim();
-        }
-        navigator.clipboard.writeText(text).then(function () {
-          if (isIcon) {
-            button.classList.add('is-copied');
-            window.setTimeout(function () {
-              button.classList.remove('is-copied');
-            }, 1600);
-            return;
-          }
-          button.textContent = copiedLabel;
-          if (isBridge && button.parentElement) {
-            button.parentElement.classList.add('bridge-copied');
-          }
-          window.setTimeout(function () {
-            button.textContent = label;
-            if (isBridge && button.parentElement) {
-              button.parentElement.classList.remove('bridge-copied');
-            }
-          }, 2600);
-        });
-      });
-    });
   }
 
   function wireThemeToggle() {
@@ -147,7 +105,6 @@
     document.documentElement.dataset.enhanced = '';
     window.addEventListener('hashchange', syncHashState);
     syncHashState();
-    wireCopyButtons();
     wireThemeToggle();
     wireNavMenu();
     wireTracking();

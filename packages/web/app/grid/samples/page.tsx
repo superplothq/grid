@@ -3,7 +3,7 @@ import { JsonLd } from '@/components/seo/JsonLd';
 import { PlaceholderContent } from '@/components/site/PlaceholderContent';
 import { RouteHero } from '@/components/site/RouteHero';
 import { demoUseCases } from '@/lib/home-content';
-import { gridBasePath, gridSamplesPath, siteUrl } from '@/lib/site-config';
+import { gridSamplesPath, homePath, siteUrl } from '@/lib/site-config';
 
 export const metadata: Metadata = {
   title: 'Samples',
@@ -16,7 +16,7 @@ export default function SamplesPage() {
     <main>
       <JsonLd
         breadcrumbs={[
-          { name: 'Grid', path: gridBasePath },
+          { name: 'Grid', path: homePath },
           { name: 'Samples', path: gridSamplesPath },
         ]}
       />

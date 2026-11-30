@@ -1,10 +1,11 @@
 export const siteName = 'SuperPlot';
 export const siteUrl = 'https://superplot.dev';
+export const homePath = '/';
 export const gridBasePath = '/grid';
 export const gridDocsPath = '/grid/docs';
 export const gridSamplesPath = '/grid/samples';
 export const docsPath = '/grid/docs';
-export const gridDemosPath = '/grid/#demos';
+export const gridDemosPath = '/#demos';
 export const ourApproachPath = '/grid/our-approach';
 export const gridAlternativesPath = '/grid/alternatives';
 export const aboutPath = '/about';
@@ -42,9 +43,10 @@ export const footerLinkGroups: FooterLinkGroup[] = [
   {
     title: 'Product',
     links: [
-      { label: 'Grid', href: gridBasePath },
+      { label: 'Grid', href: homePath },
       { label: 'Demos', href: gridDemosPath },
       { label: 'Docs', href: docsPath },
+      { label: 'Alternatives', href: `${gridAlternativesPath}/` },
     ],
   },
   {
