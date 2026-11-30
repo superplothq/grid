@@ -51,10 +51,13 @@ export const alternatives = defineCollections({
   dir: 'content/alternatives',
   files: ['*.mdx'],
   schema: pageSchema.extend({
+    metaTitle: z.string().optional(),
     description: z.string(),
     lead: z.string(),
     author: z.string(),
+    reviewer: z.string().optional(),
     published: z.string(),
+    updated: z.string(),
     image: z.string(),
     faq: z.array(z.object({ question: z.string(), answer: z.string() })).default([]),
   }),

@@ -1,21 +1,18 @@
 'use client';
 
+import Link from 'next/link';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { CopyButton } from '@/components/site/CopyButton';
+import { gridDocsPath } from '@/lib/site-config';
 
 const cta = {
   title: 'Build your grid with SuperPlot',
-  description: 'Placeholder text. A short line on why the reader should try SuperPlot goes here.',
-  button: 'Copy Prompt',
+  description:
+    'Use SuperPlot with your coding agent to build any grid you want, from simple tables to pivots and tree views.',
+  button: 'Get started',
+  href: `${gridDocsPath}/installation/`,
 };
 
-export function AlternativeRail({
-  items,
-  prompt,
-}: {
-  items: { url: string; title: ReactNode }[];
-  prompt: string;
-}) {
+export function AlternativeRail({ items }: { items: { url: string; title: ReactNode }[] }) {
   const railRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLInputElement>(null);
   const tocRef = useRef<HTMLElement>(null);
@@ -97,7 +94,9 @@ export function AlternativeRail({
         <label htmlFor="blog-rail-toggle" className="blog-rail-bar-toc" aria-hidden="true">
           Contents
         </label>
-        <CopyButton text={prompt} label={cta.button} variant="primary" />
+        <Link className="button button-primary" href={cta.href} data-track="alternatives_get_started">
+          {cta.button}
+        </Link>
       </div>
       <div className="blog-rail-panel">
         <nav ref={tocRef} className="blog-toc" aria-label="Contents">
@@ -124,7 +123,9 @@ export function AlternativeRail({
         <div className="blog-cta">
           <p className="blog-cta-title">{cta.title}</p>
           <p className="blog-cta-description">{cta.description}</p>
-          <CopyButton text={prompt} label={cta.button} variant="primary" />
+          <Link className="button button-primary" href={cta.href} data-track="alternatives_get_started">
+            {cta.button}
+          </Link>
         </div>
       </div>
     </aside>

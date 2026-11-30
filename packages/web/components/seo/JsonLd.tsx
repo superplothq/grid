@@ -6,23 +6,47 @@ export interface Breadcrumb {
   path: string;
 }
 
+export interface Person {
+  name: string;
+  jobTitle: string;
+  image: string;
+  path: string;
+  sameAs: string[];
+}
+
 export interface Article {
   headline: string;
   description: string;
   path: string;
   image: string;
-  author: string;
+  author: Person;
+  reviewer?: Person;
   datePublished: string;
+  dateModified: string;
+}
+
+function personDocument(person: Person) {
+  return {
+    '@type': 'Person',
+    name: person.name,
+    jobTitle: person.jobTitle,
+    image: `${siteUrl}${person.image}`,
+    url: `${siteUrl}${person.path}`,
+    sameAs: person.sameAs,
+    worksFor: { '@type': 'Organization', name: siteName, url: siteUrl },
+  };
 }
 
 export function JsonLd({
   faqItems,
   breadcrumbs,
   article,
+  profile,
 }: {
   faqItems?: Omit<FaqItem, 'hashPath' | 'answerNode'>[];
   breadcrumbs?: Breadcrumb[];
   article?: Article;
+  profile?: Person;
 }) {
   const documents: object[] = [
     {
@@ -72,9 +96,23 @@ export function JsonLd({
       description: article.description,
       image: `${siteUrl}${article.image}`,
       datePublished: article.datePublished,
-      author: { '@type': 'Person', name: article.author },
+      dateModified: article.dateModified,
+      author: personDocument(article.author),
       publisher: { '@type': 'Organization', name: siteName, url: siteUrl },
-      mainEntityOfPage: { '@type': 'WebPage', '@id': `${siteUrl}${article.path}` },
+      mainEntityOfPage: {
+        '@type': 'WebPage',
+        '@id': `${siteUrl}${article.path}`,
+        reviewedBy: article.reviewer && personDocument(article.reviewer),
+      },
+    });
+  }
+
+  if (profile) {
+    documents.push({
+      '@context': 'https://schema.org',
+      '@type': 'ProfilePage',
+      url: `${siteUrl}${profile.path}`,
+      mainEntity: personDocument(profile),
     });
   }
 

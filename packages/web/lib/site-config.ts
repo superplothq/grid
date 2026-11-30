@@ -45,6 +45,7 @@ export const footerLinkGroups: FooterLinkGroup[] = [
       { label: 'Grid', href: gridBasePath },
       { label: 'Demos', href: gridDemosPath },
       { label: 'Docs', href: docsPath },
+      { label: 'Alternatives', href: `${gridAlternativesPath}/` },
     ],
   },
   {

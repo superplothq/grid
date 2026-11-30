@@ -35,6 +35,53 @@ lib/                remark/rehype plugins and generators behind the MDX extensio
 scripts/            emit-sample-sources.mjs (runs before dev/build)
 ```
 
+## Alternatives articles
+
+Comparison articles live in `content/alternatives/` and are served at `/grid/alternatives/<slug>/`, where the slug is the file name.
+
+### Adding an article
+
+1. Create `content/alternatives/<slug>.mdx`. Front matter:
+
+   ```yaml
+   title: 7 Example Alternatives for Editing and Analytics      # H1 and card title
+   metaTitle: 7 Example Alternatives Compared | SuperPlot        # optional; <title>, og:title, twitter:title (defaults to title)
+   description: One or two sentences, up to ~160 characters.      # meta description and card text
+   lead: Longer intro shown under the H1.
+   author: akash-goswami                                         # id from lib/authors.ts
+   reviewer: siddeshwar-patri                                    # optional; id from lib/authors.ts
+   published: '2026-11-27'                                       # quoted, YYYY-MM-DD
+   updated: '2026-11-30'                                         # quoted, YYYY-MM-DD; change on every edit
+   image: /grid/alternatives/<slug>/og.webp
+   faq:
+     - question: ...
+       answer: ...                                               # plain text, markdown is not rendered
+   ```
+
+2. Add the OG image (1200x630) at `public/grid/alternatives/<slug>/og.webp`.
+3. Write the body in MDX. Start with the summary box: wrap the opening list and intro in `<Summary>` and `</Summary>` (leave a blank line after the opening and before the closing tag so the markdown inside is parsed). It adds the "Summarize with AI" buttons, which open Claude, ChatGPT, Perplexity, Google AI and Grok with a prompt containing the page URL. `##` headings become the entries of the contents sidebar, `###` and `####` are for subsections. Link to SuperPlot pages with paths (`/grid/docs/...`), not full URLs: links starting with `http(s)://` get `rel="nofollow"`.
+
+Nothing else needs editing.
+
+### What updates automatically
+
+Every list is built from the files in `content/alternatives/` at build time:
+
+| Where | Source |
+|---|---|
+| Article page | One page per `.mdx` file (`app/grid/alternatives/[id]/page.tsx`) |
+| Contents sidebar | The article's `##` headings, plus FAQ when `faq` is not empty |
+| Byline, "About the author" box | `author` and `reviewer` looked up in `lib/authors.ts` |
+| Read time | The article's word count at 230 words per minute |
+| Alternatives index (`/grid/alternatives/`) | All articles, newest `updated` first |
+| Author page (`/authors/<id>/`) and its article count | Articles whose `author` matches, newest `updated` first |
+| Sitemap | One entry per article; the index and author pages use the newest `updated` |
+| Structured data, OG tags | Article fields plus the author and reviewer entries |
+
+### Authors
+
+`lib/authors.ts` is the only list maintained by hand. Edit it to add a person or change a bio, role or links. Photos go in `public/authors/<id>.webp`. An author page is generated only for authors with at least one article.
+
 ## MDX extensions
 
 All registered in `source.config.ts`. Paths in `path` attributes are repo-root relative.
