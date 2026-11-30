@@ -1,12 +1,12 @@
 import Link from 'next/link';
 import { DiscordIcon, GithubIcon } from '@/components/icons/BrandIcons';
-import { discordUrl, githubUrl, gridBasePath, navItems, siteName } from '@/lib/site-config';
+import { discordUrl, githubUrl, homePath, navItems, siteName } from '@/lib/site-config';
 
 export function TopNav() {
   return (
     <header className="top-nav">
       <div className="top-nav-inner">
-        <Link href={gridBasePath} className="top-nav-brand" aria-label={siteName}>
+        <Link href={homePath} className="top-nav-brand" aria-label={siteName}>
           <img
             src="/icons/superplot_full_white_bg.svg"
             alt={siteName}

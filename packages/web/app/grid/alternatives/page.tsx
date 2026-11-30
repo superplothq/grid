@@ -3,7 +3,7 @@ import { AlternativeCardGrid } from '@/components/alternatives/AlternativeCard';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { Breadcrumbs } from '@/components/site/Breadcrumbs';
 import { sortedAlternatives } from '@/lib/alternatives-source';
-import { gridAlternativesPath, gridBasePath, siteUrl } from '@/lib/site-config';
+import { gridAlternativesPath, homePath, siteUrl } from '@/lib/site-config';
 
 const title = 'JavaScript Grid Alternatives';
 const lead =
@@ -20,12 +20,12 @@ export default function AlternativesIndexPage() {
     <main className="blog-main">
       <JsonLd
         breadcrumbs={[
-          { name: 'Grid', path: gridBasePath },
+          { name: 'Grid', path: homePath },
           { name: 'Alternatives', path: `${gridAlternativesPath}/` },
         ]}
       />
       <header className="route-hero">
-        <Breadcrumbs items={[{ name: 'Grid', href: `${gridBasePath}/` }, { name: 'Alternatives' }]} />
+        <Breadcrumbs items={[{ name: 'Grid', href: homePath }, { name: 'Alternatives' }]} />
         <h1>{title}</h1>
         <p className="route-hero-lead">{lead}</p>
       </header>

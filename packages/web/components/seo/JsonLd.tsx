@@ -1,5 +1,5 @@
 import type { FaqItem } from '@/lib/home-content';
-import { contactEmail, gridBasePath, githubUrl, siteName, siteUrl } from '@/lib/site-config';
+import { contactEmail, githubUrl, homePath, siteName, siteUrl } from '@/lib/site-config';
 
 export interface Breadcrumb {
   name: string;
@@ -69,7 +69,7 @@ export function JsonLd({
       name: siteName,
       applicationCategory: 'DeveloperApplication',
       operatingSystem: 'Web',
-      url: `${siteUrl}${gridBasePath}`,
+      url: `${siteUrl}${homePath}`,
       description:
         'A JavaScript grid library built for coding agents: composable primitives for tables, tree tables, and pivot tables over a fullstack SQL data pipeline.',
     },

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { RouteHero } from '@/components/site/RouteHero';
-import { gridBasePath, ourApproachPath, siteUrl } from '@/lib/site-config';
+import { homePath, ourApproachPath, siteUrl } from '@/lib/site-config';
 
 export const metadata: Metadata = {
   title: 'Our approach',
@@ -44,7 +44,7 @@ export default function OurApproachPage() {
     <main className="approach-main">
       <JsonLd
         breadcrumbs={[
-          { name: 'Grid', path: gridBasePath },
+          { name: 'Grid', path: homePath },
           { name: 'Our approach', path: ourApproachPath },
         ]}
       />

@@ -5,7 +5,7 @@ import { JsonLd } from '@/components/seo/JsonLd';
 import { Breadcrumbs } from '@/components/site/Breadcrumbs';
 import { authorAlternatives } from '@/lib/alternatives-source';
 import { authorPath, authorPerson, authors } from '@/lib/authors';
-import { gridBasePath, siteName, siteUrl } from '@/lib/site-config';
+import { homePath, siteName, siteUrl } from '@/lib/site-config';
 
 export function generateStaticParams() {
   return Object.keys(authors)
@@ -46,13 +46,13 @@ export default async function AuthorPage(props: PageProps<'/authors/[slug]'>) {
     <main className="blog-main">
       <JsonLd
         breadcrumbs={[
-          { name: 'Grid', path: gridBasePath },
+          { name: 'Grid', path: homePath },
           { name: author.name, path: authorPath(author) },
         ]}
         profile={authorPerson(author)}
       />
       <header className="route-hero author-hero">
-        <Breadcrumbs items={[{ name: 'Grid', href: `${gridBasePath}/` }, { name: author.name }]} />
+        <Breadcrumbs items={[{ name: 'Grid', href: homePath }, { name: author.name }]} />
         <div className="author-hero-row">
           <img className="author-photo" src={author.photo} alt={author.name} width={96} height={96} />
           <div>

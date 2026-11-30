@@ -17,7 +17,7 @@ import {
   getAlternative,
 } from '@/lib/alternatives-source';
 import { authorPath, authorPerson } from '@/lib/authors';
-import { gridAlternativesPath, gridBasePath, siteName, siteUrl } from '@/lib/site-config';
+import { gridAlternativesPath, homePath, siteName, siteUrl } from '@/lib/site-config';
 
 function AlternativeTable(props: ComponentProps<'table'>) {
   return (
@@ -89,7 +89,7 @@ export default async function AlternativePage(props: PageProps<'/grid/alternativ
     <main className="blog-main">
       <JsonLd
         breadcrumbs={[
-          { name: 'Grid', path: gridBasePath },
+          { name: 'Grid', path: homePath },
           { name: 'Alternatives', path: `${gridAlternativesPath}/` },
           { name: page.title, path: alternativePath(page) },
         ]}
@@ -109,7 +109,7 @@ export default async function AlternativePage(props: PageProps<'/grid/alternativ
         <header className="route-hero blog-hero">
           <Breadcrumbs
             items={[
-              { name: 'Grid', href: `${gridBasePath}/` },
+              { name: 'Grid', href: homePath },
               { name: 'Alternatives', href: `${gridAlternativesPath}/` },
               { name: page.title },
             ]}

@@ -11,7 +11,7 @@ import {
   aboutPath,
   contactPath,
   gridAlternativesPath,
-  gridBasePath,
+  homePath,
   ourApproachPath,
   siteUrl,
 } from '@/lib/site-config';
@@ -23,7 +23,7 @@ function absolute(path: string) {
 }
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const pages = [gridBasePath, ourApproachPath, aboutPath, contactPath].map((path) => ({
+  const pages = [homePath, ourApproachPath, aboutPath, contactPath].map((path) => ({
     url: absolute(path),
   }));
   const docs = source.getPages().map((page) => ({ url: absolute(page.url) }));
