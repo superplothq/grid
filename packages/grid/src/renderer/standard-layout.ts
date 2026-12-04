@@ -33,6 +33,13 @@ import { CellPointerTracker, resolveCellTarget, CellEventPayload, HoverRect } fr
 
 // `no-data` carries no row range: the grid returns before the layout runs, so no viewport has been
 // calculated. `out-of-range` reports the visible rows that fall outside the loaded block.
+/**
+ * Why the grid raised `viewDataEmpty`:
+ * - `no-data`: the viewmodel's data is in transit. The grid shows the loading surface.
+ * - `out-of-range`: with pagination, raised when scrolling reaches the edge of the rows the viewmodel holds, so the
+ *   visible rows `startRow` to `endRow - 1` go past them. `startRow` and `endRow` are positions in the full table
+ *   (`0` to `totalRows`), not in the rows the viewmodel holds, so they include the `offsetTop` rows before them.
+ */
 export type ViewDataEmptyPayload =
   | { reason: "no-data" }
   | { reason: "out-of-range"; startRow: number; endRow: number };
@@ -43,23 +50,34 @@ export type CellEventName = typeof CELL_EVENT_NAMES[number];
 // Quiet period after scroll, render or resize activity before the cell under the pointer is re-resolved.
 const POINTER_SETTLE_MS = 100;
 
+/** Events the grid raises. Part of {@link GridEvents}. */
 export type LayoutEvents = {
+  /** The pointer entered a cell. Raised only while the event has a listener. */
   cellMouseOver: CellEventPayload;
+  /** The pointer left a cell. Raised only while the event has a listener. */
   cellMouseOut: CellEventPayload;
+  /** A cell was clicked. Raised only while the event has a listener. */
   cellClick: CellEventPayload;
+  /** A draw finished. The payload is the drawn range, in the viewmodel's data indexes; start inclusive, end exclusive. */
   renderComplete: {
     x0: number;
     y0: number;
     x1: number;
     y1: number;
   };
+  /** The view needs rows the viewmodel does not hold. See {@link ViewDataEmptyPayload}. */
   viewDataEmpty: ViewDataEmptyPayload;
+  /**
+   * The visible range of loaded rows changed, e.g. after a scroll. Raised after the range has stopped changing for a
+   * short time. The payload is the range, in the viewmodel's data indexes; start inclusive, end exclusive.
+   */
   viewModelDataChanged: {
     x0: number;
     y0: number;
     x1: number;
     y1: number;
   };
+  /** @internal */
   "debug_perf:metrics": {
     timeToRender: number;
     renderCount: number;

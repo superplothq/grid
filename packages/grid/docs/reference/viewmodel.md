@@ -243,7 +243,7 @@ See the [column sizing example](../../examples/dist/column-sizing.ts) for a `tra
 
 ### Column sizing strategies
 
-`ColAutoSizeConfig` sets how a track gets its width. It goes on `VTrackDef.colSize` for a data column and on `FacetDef.colSize` for a row facet track. There are three strategies:
+[`ColAutoSizeConfig`](../../dist/renderer/types.d.ts#ColAutoSizeConfig) sets how a track gets its width. It goes on `VTrackDef.colSize` for a data column and on `FacetDef.colSize` for a row facet track. There are three strategies:
 
 - `"max-cell"`, the default. Content-sized: the width follows the widest visible cell in the column.
 - `"clamped-width"`. Content-sized, then clamped between optional `minWidthInPx` and `maxWidthInPx`.
@@ -478,4 +478,4 @@ The viewmodel supports pagination by tracking where its rows sit in the source, 
 
 When the user scrolls to rows that aren't loaded, the grid tells glue code which rows are missing. Glue code gets them from the datamodel or its own code and updates the viewmodel's data.
 
-TODO[doc] link the pagination section in grid.md once pagination moves there
+See [Pagination](./grid.md#pagination) in the Grid reference for how the grid loads pages.

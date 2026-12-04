@@ -94,6 +94,10 @@ export {
   type FixtureSide,
 } from "./cell-events";
 
+/**
+ * A highlighted area, in the viewmodel's data indexes, both ends inclusive. `hash` matches the one the highlight
+ * method returned. A row highlight has `toCol: Infinity`, and a column highlight `toRow: Infinity`.
+ */
 export type HighlightPayload = {
   hash: string;
   fromRow: number;
@@ -102,8 +106,11 @@ export type HighlightPayload = {
   toCol: number;
 };
 
+/** Every event the grid raises: the {@link LayoutEvents} plus the highlight events. Listen with `grid.on`. */
 export type GridEvents = LayoutEvents & {
+  /** A highlight was added. */
   highlightAdded: HighlightPayload;
+  /** A highlight was removed, by its `unsub` or because a new highlight cleared it. */
   highlightRemoved: HighlightPayload;
 };
 
@@ -111,7 +118,15 @@ class GridBase {}
 const GridWithEvents = WithEvents<GridEvents>()(GridBase);
 
 export type HighlightType = "cell" | "row" | "column" | "range";
-export type HighlightResult = [hash: string, unsub: () => void] | null;
+/**
+ * What a highlight method returns: `[hash, unsub]`, or `null` when the same area is already highlighted.
+ * - `hash`: identifies the highlighted area. The same area always gets the same hash. The `highlightAdded` and
+ *   `highlightRemoved` payloads carry it, so use it to match an event to your highlight, e.g. to know a later
+ *   highlight cleared it.
+ * - `unsub`: removes the highlight, schedules a draw and emits `highlightRemoved`. It does nothing if the highlight
+ *   was already removed.
+ */
+export type HighlightResult =[hash: string, unsub: () => void] | null;
 
 function fastHash(str: string): string {
   let hash = 5381;
@@ -124,13 +139,21 @@ function fastHash(str: string): string {
 /**
  * The grid implementation. It connects a viewmodel to a layout and adds these features on top of the layout:
  * - Draw management: draw now, or once in the next frame when several changes come in together.
- * - State handling: a loading surface while the viewmodel holds no data.
+ * - State handling: a loading surface while the viewmodel's data is in transit.
  * - Interaction: highlights of cells, ranges, rows and columns, and hover styles.
  * - Matching rules: style or configure cells by their facets or values.
  * - Navigation: scroll to a row or column.
- * - Events: the layout's events, plus the grid's own highlight events.
+ * - Events: see {@link GridEvents}.
  * - Themes.
+ *
+ * Highlights: a highlight is a box drawn over the cells, colored by the theme's `--highlight-base-color`. Indexes are
+ * in the viewmodel's data, the same as `row` and `col` in a value cell's event payload. Cell, row and column
+ * highlights add up with highlights of the same kind; a highlight of another kind clears them, and a range highlight
+ * clears all. Adding a highlight emits `highlightAdded`, and `highlightRemoved` for each highlight it clears. The
+ * draw is scheduled for the next animation frame.
  */
+// TODO: highlights and scrollTo use two different row indexes. Highlights use the index in the viewmodel's data, and
+// scrollTo uses the index in the source, which includes offsetTop. They differ with pagination.
 export default class Grid extends GridWithEvents {
   #config: GridConfig;
   #data: GridDataViewModel | undefined;
@@ -143,6 +166,26 @@ export default class Grid extends GridWithEvents {
   #mountPoint: HTMLElement;
   #loadingEl: HTMLElement | undefined;
 
+  /**
+   * Creates a grid inside `mountPoint`. The constructor:
+   * - Merges `config` with `defaultConfig`.
+   * - Sets the mount point's `position` to `relative` if its computed `position` is `static`.
+   * - Creates the grid's DOM in a shadow root on the mount point, for the kind of viewmodel set by `layoutType`.
+   * - Creates the matching rule store that {@link Grid.matchAll} adds rules to. A rule change redraws the grid.
+   * - Initializes the grid's event system. See {@link GridEvents}.
+   * - Installs the listeners for built-in interactions, such as hover and column resize.
+   *
+   * @param config - Grid config. Missing fields use `defaultConfig`.
+   * @param mountPoint - The element the grid draws into. The grid owns its content. One grid per mount point. It must have a size
+   *   of its own: the grid fills it and never sets its height.
+   * @param layoutType - `"pivot"` for a `PivotDataViewModel`, `"flat"` for a `FlattenedDataViewModel`. It must match the
+   *   kind of viewmodel the grid shows.
+   * @param opts - Hooks for frameworks that render into cells.
+   * @param opts.onCellRelease - Called when a cell leaves the view, before its element is cleared and reused for
+   *   another cell. Use it to unmount a framework root mounted on that element.
+   * @param opts.onBeforeMeasure - Called right before the grid measures the size of cells. Use it to flush a
+   *   framework's pending renders, so the grid measures the final content.
+   */
   constructor(config: Partial<GridConfig>, mountPoint: HTMLElement, layoutType: LayoutType = "pivot", opts?: {
     onCellRelease?: (key: string, cell: HTMLElement) => void;
     onBeforeMeasure?: () => void;
@@ -178,6 +221,7 @@ export default class Grid extends GridWithEvents {
 
   // The layout keeps cell events paused until something listens. Every subscription path (on, off, the
   // unsubscribe closure returned by on) reports here, so the layout's flags track the listener set.
+  /** @internal */
   listenersChanged(event: keyof GridEvents): void {
     if (!(CELL_EVENT_NAMES as readonly string[]).includes(event as string)) return;
     const cellEvent = event as CellEventName;
@@ -194,11 +238,9 @@ export default class Grid extends GridWithEvents {
   }
 
   /**
-   * Applies a transient tint to rectangles of cells without a redraw - the rule is written into a stylesheet that
-   * already-rendered cells match by their data attributes, and is re-clipped to the viewport after every render.
-   * Each rectangle is the intersection of its row and column spans; an omitted axis means the whole axis, so a row is
-   * `{ rows: [i, i] }`, a cell `{ rows: [i, i], cols: [j, j] }`, and a cross two rectangles. Pass `null` to clear.
-   * Independent of highlights: it emits no events and is not affected by highlight conflicts.
+   * Applies a transient tint to rectangles of cells without a redraw. For custom hover styles, see
+   * {@link HoverStyleRenderer}.
+   * @param rects - The areas to tint, or `null` to clear the tint.
    */
   setHover(rects: HoverRect[] | null): void {
     this.#layout.setHover(rects);
@@ -361,9 +403,7 @@ export default class Grid extends GridWithEvents {
   // TODO[beforeRelease] all the other methods are call as setData() ; here also do the same. Remove the pattern setter
   // pattern. So is getData() below
   /**
-   * Sets the viewmodel that provides data for rendering. After setting, call `draw()` to trigger the first render.
-   * Reassign after `updateData()` to push new data into the grid. A blank viewmodel is held back from the layout -
-   * it has no columns or facet defs to lay out - so a grid started blank must be reassigned once the viewmodel is filled.
+   * Sets the viewmodel that provides data for rendering. After setting, call `draw()` to trigger  render.
    */
   set data(value: GridDataViewModel) {
     this.#data = value;
@@ -375,13 +415,20 @@ export default class Grid extends GridWithEvents {
     return this.#data;
   }
 
-  /** The container the grid tracks are rendered onto - the element that carries the theme's CSS custom properties. Set style tokens (e.g. `--cell-padding-y`) on it to override theme values. */
+  /** The container the grid tracks are rendered onto - the element that carries the theme's CSS custom properties. The grid sets the theme's tokens here when it is created. Set style tokens (e.g. `--cell-padding-y`) on it to override theme values. Tokens can also be changed at any time, e.g. a color on interaction: a color applies at once, and a token that changes size, such as padding, applies on the next redraw. */
   get trackSurfaceContainer(): HTMLElement {
     return this.#layout.gridContainer;
   }
 
   // TODO[beforeRelease] usage pattern
-  /** Schedules a draw on the next animation frame. Multiple calls before the frame fires are coalesced into a single render. */
+  /**
+   * Schedules a draw on the next animation frame. Multiple calls before the frame fires are coalesced into a single
+   * render.
+   *
+   * Use it when several changes can come before the next frame, such as from event handlers or a sequence of state
+   * updates, so the grid draws once. Use `draw()` instead when the cells must be up to date right after the call,
+   * e.g. to read their size.
+   */
   scheduleDraw(): void {
     if (this.#scheduledFrame !== null) return;
     this.#scheduledFrame = requestAnimationFrame(() => this.draw());
@@ -392,7 +439,11 @@ export default class Grid extends GridWithEvents {
     return new Matching(this.#ruleStore, [{ type: "facet", predicate }]);
   }
 
-  /** Triggers a synchronous render cycle: calculates the viewport, fetches the data slice, renders cells, auto-sizes columns, and emits `renderComplete`. Throws if `data` has not been set. When the viewmodel is blank (`isDataLoaded()` is `false`), nothing is rendered - the grid emits `viewDataEmpty` with reason `no-data` and returns, leaving the consumer to fetch data or show its own empty state. Cancels a draw pending from `scheduleDraw`, since this draw already shows the latest state. */
+  /**
+   * Draws the grid now, synchronously, and emits `renderComplete`. Throws if `data` has not been set. While the
+   * viewmodel's data is in transit (`isDataLoaded()` is `false`), the grid shows the loading surface instead .
+   * Cancels a draw pending from `scheduleDraw`.
+   */
   draw(): void {
     if (this.#scheduledFrame !== null) {
       cancelAnimationFrame(this.#scheduledFrame);
@@ -513,7 +564,7 @@ export default class Grid extends GridWithEvents {
     this.#layout.viewModelProposal({ highlights: highlightsArray });
   }
 
-  /** Highlights a single cell by its data row and column index. Returns `[hash, unsub]` where `hash` identifies the highlight and `unsub()` removes it. Returns `null` if the cell is already highlighted. Emits `highlightAdded`; calling `unsub()` emits `highlightRemoved`. The draw is scheduled for the next animation frame, so several highlight changes in one event handler draw once. */
+  /** Highlights one cell. See {@link Grid} for how highlights work. */
   highlightCellByDataIndex(row: number, col: number): HighlightResult {
     const result = this.#resolveConflictsAndAddHighlight(row, col, row, col);
     if (result.isDuplicate) return null;
@@ -531,7 +582,7 @@ export default class Grid extends GridWithEvents {
     }];
   }
 
-  /** Highlights a rectangular range of cells. Coordinates are normalized (min/max) internally. A range highlight clears all previous highlights. Returns `[hash, unsub]` or `null` if already highlighted. The draw is scheduled for the next animation frame, so several highlight changes in one event handler draw once. */
+  /** Highlights a rectangle of cells. The corners can be passed in any order. See {@link Grid} for how highlights work. */
   highlightRangeByDataIndex(fromRow: number, fromCol: number, toRow: number, toCol: number): HighlightResult {
     // Normalize to ensure from <= to
     const normFromRow = Math.min(fromRow, toRow);
@@ -555,7 +606,7 @@ export default class Grid extends GridWithEvents {
     }];
   }
 
-  /** Highlights an entire column by its data index (all rows from 0 to Infinity). Column highlights accumulate; adding a non-column highlight clears them. Returns `[hash, unsub]` or `null` if already highlighted. The draw is scheduled for the next animation frame, so several highlight changes in one event handler draw once. */
+  /** Highlights a whole column. See {@link Grid} for how highlights work. */
   highlightColumnByDataIndex(colIndex: number): HighlightResult {
     const result = this.#resolveConflictsAndAddHighlight(0, colIndex, Infinity, colIndex);
     if (result.isDuplicate) return null;
@@ -573,7 +624,7 @@ export default class Grid extends GridWithEvents {
     }];
   }
 
-  /** Highlights an entire row by its data index (all columns from 0 to Infinity). Row highlights accumulate; adding a non-row highlight clears them. Returns `[hash, unsub]` or `null` if already highlighted. The draw is scheduled for the next animation frame, so several highlight changes in one event handler draw once. */
+  /** Highlights a whole row. See {@link Grid} for how highlights work. */
   highlightRowByDataIndex(rowIndex: number): HighlightResult {
     const result = this.#resolveConflictsAndAddHighlight(rowIndex, 0, rowIndex, Infinity);
     if (result.isDuplicate) return null;
@@ -591,7 +642,13 @@ export default class Grid extends GridWithEvents {
     }];
   }
 
-  /** Programmatically scrolls to a row or column by its absolute index. For columns, retries up to 5 times to handle auto-sizing geometry changes. Throws if `data` has not been set. */
+  /**
+   * Scrolls to a row or column. A row index counts all rows in the source (`0` to `totalRows - 1`), including rows
+   * the viewmodel does not hold, so with pagination it is the cell event's `row` plus the viewmodel's `offsetTop`.
+   * A column index is the same as in the viewmodel's data. Throws if `data` has not been set.
+   * @param axis - Which axis to scroll.
+   * @param absoluteIndex - The row or column to scroll to.
+   */
   scrollTo(axis: "row" | "column", absoluteIndex: number): void {
     if (!this.#data) throw new Error("Data is not set!");
     if (axis === "row") {
@@ -601,7 +658,7 @@ export default class Grid extends GridWithEvents {
     }
   }
 
-  /** Removes all active cell/row/column/range highlights and schedules a draw. */
+  /** Removes all highlights. Unlike other removals, it emits no `highlightRemoved`. See {@link Grid} for how highlights work. */
   clearAllHighlights(): void {
     this.#highlights.clear();
     this.#syncHighlightsToLayout();

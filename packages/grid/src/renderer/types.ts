@@ -364,6 +364,9 @@ export interface FacetMeta {
   projectedValues: Set<string>;
 }
 
+// TODO: the header row height is measured with the placeholder label "Mgy$123,456" in the column facet cell and the
+// column facet header, not with the real labels. A real label that renders taller, such as one that wraps, does not
+// fit the row.
 /**
  * Rendering configuration for one facet level: a header row above the data (column facet) or a header column to the left of it (row facet).
  */

@@ -5,12 +5,11 @@ title: Grid
 ## Overview
 
 - [`Grid`](../../dist/renderer/index.d.ts#Grid) draws a viewmodel into a mount element. It has no framework dependency, and it does not know where the data came from. Everything it draws comes from the viewmodel it is given.
-- It takes a mount element, a viewmodel and a layout type. See the API reference for each.
-- It owns
-    - The DOM it creates inside the mount element
-    - Scrolling and virtualization, so only the cells in view exist in the DOM
+- It owns:
+    - The layout and DOM it creates inside the mount element
+    - Scrolling and virtualization
     - Cell measurement and column sizing
-    - Cell reuse while scrolling
+    - Cell lifecycle management while scrolling
     - The events it emits
 
 One `Grid` per mount element, for as long as that element lives. One viewmodel per grid, updated in place. See [Lifecycle](./viewmodel.md#lifecycle) in the DataViewModel reference for the viewmodel side of that contract.
@@ -37,23 +36,7 @@ The regions of a grid, with fixtures on every edge:
 
 - **Data cells** are the values, one vertical track per column. **Column facets** are the header rows above them and **row facets** the header columns to their left, both drawn from the viewmodel's facets. The **corner** is where the two meet and holds the facet labels. See [VTrackDefs and FacetDefs](./viewmodel.md#vtrackdefs-and-facetdefs).
 - **Fixtures** are optional tracks drawn by consumer code. A vertical fixture is a column on the left or right edge that scrolls with the rows. A horizontal fixture is a row above or below the data that scrolls with the columns. Where the two cross, the grid draws an empty **spacer**. See [Grid fixtures](./grid-fixtures.md).
-- The left region, the vertical left fixtures and the row facets, and the right region stay in place while scrolling horizontally. Column facets and the top and bottom fixtures stay in place while scrolling vertically. See [Sticky regions](#sticky-regions).
-
-## Creating a grid
-
-```ts
-import { Grid } from "@superplot/grid/renderer";
-
-const grid = new Grid(config, mountPoint, layoutType);
-```
-
-- `config` is a partial `GridConfig`. Missing fields take the defaults listed under [GridConfig](#gridconfig).
-- `mountPoint` is the element the grid renders into. The grid attaches a shadow root to it, turns it into the scroll container, and sets `position: relative` on it when its computed position is `static`. A mount that is already positioned, for example `absolute; inset: 0`, is left as is. The element has to have a size of its own. The grid fills it and never sets its height.
-- `layoutType` is `"pivot"` (the default) or `"flat"`. It picks how row headers are drawn and cannot be changed later. See [Pivot and flat layouts](#pivot-and-flat-layouts).
-
-A fourth argument takes two hooks: `onCellRelease(key, cell)` runs when a cell element leaves the grid and goes back to the pool, and `onBeforeMeasure()` runs right before the grid measures cells. Both exist for frameworks that render into cells asynchronously and need to unmount, or flush, at those points.
-
-The grid can be themed. The theme is picked with `GridConfig.theme`; see [Grid theme](./grid-theme.md).
+- The left region, the vertical left fixtures and the row facets, and the right region stay in place while scrolling horizontally. Column facets and the top and bottom fixtures stay in place while scrolling vertically.
 
 ### Pivot and flat layouts
 
@@ -64,20 +47,11 @@ Both layouts draw column headers, the corner area and data cells the same way. T
 
 Use `"pivot"` with `PivotDataViewModel` and `"flat"` with `FlattenedDataViewModel`.
 
-## Setting data and drawing
+See the [simple pivot example](../../examples/dist/simple-pivot.ts) to create a grid.
 
-```ts
-grid.data = viewModel;
-grid.draw();
-```
+## Data flow and drawing
 
-**The `data` setter hands the viewmodel to the grid.** It does the setup work that depends on the data: it measures row heights, resets the column width memory if the sizing configuration changed, and subscribes to the viewmodel's viewport event. A blank viewmodel, one created with `createBlank` or cleared with `reset`, is stored but not set up, because it has no columns to lay out.
-
-**`draw()` renders synchronously.** It computes the visible range from the scroll position, asks the viewmodel for that range with `getViewportData`, places the cells, measures column widths, and emits `renderComplete`. It throws if no viewmodel has been set. While the viewmodel is blank it renders no cells, shows the [loading surface](#loading-state), and emits `viewDataEmpty` with reason `no-data`.
-
-**`scheduleDraw()` draws on the next animation frame.** Several calls before the frame fires collapse into one draw. Use it from code that may run many times per frame, such as event handlers.
-
-**After `updateData`, assign again, then draw.** The setter is what runs the setup. A `draw()` on its own shows the new data, because the grid reads from the same viewmodel instance, but keeps the row heights and sizing state measured from the previous data. Assigning the same instance again is cheap.
+Unidirectional data flow: your code changes the viewmodel, sets it on the grid, and draws. The grid never changes the viewmodel's data.
 
 ```ts
 viewModel.updateData(newParams);
@@ -85,21 +59,25 @@ grid.data = viewModel;
 grid.draw();
 ```
 
-A grid that started blank must be reassigned once the viewmodel has data, for the same reason: the blank assignment did no setup.
+Set the viewmodel on the grid again after each `updateData`, even when it is the same instance. Setting it runs the setup that depends on the data, such as measuring row heights. A `draw()` on its own shows the new data but keeps the measurements of the previous data.
 
-**A draw rebuilds every visible cell.** Each cell renderer runs again for every cell in view. A scroll render is different: cells that were already in the DOM at the same position keep their content, and only the cells that scrolled in are rendered. See [Cell pooling](#cell-pooling).
+### draw and scheduleDraw
+
+Use `scheduleDraw()` by default. Several changes in one frame, from event handlers or a sequence of updates, then draw once.
+
+Use `draw()` only when your code must measure the drawn cells and decide something in the same frame. For example, draw, read a cell's size, then position an overlay next to it.
+
+A draw runs the cell renderer again for every cell in view. A scroll is different: cells that stay in view keep their content, and only the cells that scroll in are rendered. See [Cell pooling](#cell-pooling).
 
 ### Loading state
 
-While the viewmodel is blank, `draw()` shows a loading surface instead of cells. The surface is an element that fills the mount, carries the theme's tokens, and is drawn by `GridConfig.loadingRenderer`. The default renderer draws a shimmering table skeleton.
+The grid shows a loading surface instead of cells while the viewmodel's data is in transit:
 
-The renderer is called once, the first time the grid enters the blank state, with `{ container }`. It can return a string or elements for the grid to place, or render into the container itself and return nothing, which is how a framework mounts its own root there. The container is kept for the life of the grid and is only hidden and shown after that, so a root attached to it stays valid.
+- It starts when the grid draws a blank viewmodel, one made with `createBlank` or cleared with `reset()`.
+- Each draw in this state also emits `viewDataEmpty` with reason `no-data`.
+- It ends on the first draw after `updateData` gives the viewmodel data.
 
-```ts
-const grid = new Grid({ loadingRenderer: () => "Loading…" }, mountPoint);
-```
-
-The loading state begins with a viewmodel from `createBlank`, or again after `reset()`. It ends on the first `draw()` after the viewmodel has received data and been assigned again. Every draw in the loading state also emits `viewDataEmpty` with reason `no-data`, which is the signal to start fetching.
+`GridConfig.loadingRenderer` draws the surface. The default draws a shimmering table skeleton. See the [loading state example](../../examples/dist/loading-state.ts) for the default and a custom loading renderer, with a reload that resets the viewmodel.
 
 ## Virtualization
 
@@ -107,9 +85,7 @@ The grid only creates cells for the rows and columns in view, plus `GridConfig.o
 
 **Scroll space.** The mount element is the scroll container. Inside it the grid keeps an empty panel sized to the whole grid: the header rows, `totalRows` data rows at the measured row height, every column at its measured width, and any fixtures. The native scrollbars therefore represent the full dataset, including rows that are not loaded. The visible cells sit in a clipped layer that sticks to the viewport.
 
-**From scroll position to a range.** On each render the grid maps the scroll offset to a first visible row and column, adds the rows and columns that fit in the viewport, adds the overscan, and calls `getViewportData` with that range. Row indexes in the range are row indexes of the loaded block. With pagination the first visible row is a source row, and the grid subtracts `offsetTop` to find it in the block. See [Pagination](./viewmodel.md#pagination) in the DataViewModel reference.
-
-**When the range leaves the loaded block.** If part of the visible range falls outside the loaded rows, the grid emits `viewDataEmpty` with reason `out-of-range` and the source row range it needs, debounced by `GridConfig.dataFetchDebounceMs`. Fetching is the consumer's job. See [viewDataEmpty](./grid-events.md#viewdataempty).
+**From scroll position to a range.** On each render the grid maps the scroll offset to a first visible row and column, adds the rows and columns that fit in the viewport, adds the overscan, and calls `getViewportData` with that range. Row indexes in the range are row indexes of the loaded block. With pagination the first visible row is a source row, and the grid subtracts `offsetTop` to find it in the block. See [Pagination](#pagination).
 
 **Scrolling.** Wheel input is handled by the grid. Each wheel event moves one axis, the one with the larger delta, so a gesture scrolls horizontally or vertically but not diagonally. Every scroll schedules a render on the next animation frame, so scroll renders run at most once per frame.
 
@@ -120,9 +96,7 @@ grid.scrollTo("column", 10);
 
 `scrollTo` takes a source row index or a column index and scrolls so that it is the first visible one, clamped to the last position the grid can scroll to. Column widths can change after a render, so `scrollTo("column", n)` checks its result after each `renderComplete` and retries, up to five times.
 
-### Sticky regions
-
-The grid has three column regions: a left region that stays in place while scrolling horizontally, a centre region that scrolls, and a right region that stays in place. Row headers live in the left region. Column headers stay in place while scrolling vertically. Extra tracks drawn by consumer code can be added to any of the four edges; see [Grid fixtures](./grid-fixtures.md).
+See the [scroll to example](../../examples/dist/scroll-to.ts) for scrolling a grid of 1,000 rows and 100 columns to a row or column.
 
 ## Measurement
 
@@ -130,36 +104,22 @@ The grid measures real DOM. It never assumes a size from configuration when it c
 
 ### Row height
 
-Row heights are measured when the `data` setter runs, and all data rows share one height, as do all header rows.
+Row heights are measured when the `data` setter runs. All data rows share one height, and all header rows share another.
 
-- The header row height comes from a sample column facet cell and the output of the header renderers.
-- The data row height is the tallest of one sample cell per column. For a column whose `VTrackDef` sets `cellHeight`, that is the height. Otherwise the grid renders `sampleData`, or the column's first value when there is none, through the column's formatter and renderer and measures the result. If nothing measures, `GridConfig.defaultCellHeight` is used.
+- The header row height is the tallest of the column facet cell, the column facet header and the corner header.
+- The data row height is the tallest cell of the first row, rendered through each column's formatter and renderer. If no cell has a height, the header row height is used.
 
-Because the sample is the first row, a first row that renders short, such as a group row whose cells are mostly empty, makes every row short. Set `cellHeight` on the vertical tracks when the first row is not representative or the renderer's height varies.
+Because only the first row is measured, a first row that renders short, such as a group row whose cells are mostly empty, makes every row short (this is almost never the case, but in a rare case where it happens - as a last resort, a column's `VTrackDef` can set `sampleData` to measure a different value, or `cellHeight` to skip measuring).
 
 ### Column width
 
-Column widths are measured after every render, from the header cell of each column, and applied to the next frame. Each column starts at `GridConfig.defaultCellWidth` until it has been measured. The strategy comes from the viewmodel's `colSize` on each vertical track and row facet def:
-
-- `"max-cell"` and `"clamped-width"` are content-sized. The grid measures and sets the width, within the clamp when there is one.
-- `"static"` switches the whole grid to fixed widths in `px`, `fr` or `%`. Nothing is measured.
+Column widths are measured after every render, from the header cell of each column, and applied to the next frame. Each column starts at `GridConfig.defaultCellWidth` until it has been measured. The strategy comes from the viewmodel's `colSize` on each vertical track and row facet def. See [Column sizing strategies](./viewmodel.md#column-sizing-strategies) in the DataViewModel reference, and the [column sizing example](../../examples/dist/column-sizing.ts), which switches columns between strategies.
 
 `GridConfig.columnAutosizingStrategyOnScroll` decides what a measurement may do to a column that was measured before. With `"max-seen"`, the default, a column keeps the widest width seen so far, so widths are stable while scrolling and columns only grow. With `"dynamic"` every render re-measures, so a column shrinks when its wide content scrolls out of view.
 
 The width memory survives data updates. It is cleared only when the sizing configuration changes, for example when a column that was content-sized becomes clamped.
 
 Column facet cells are measured together with the data cells of their column. Set `excludeColumnFacets` on a `colSize` to keep a long header label from widening the column.
-
-### Column resize
-
-With `GridConfig.enableResizeUI` on, the default, header cells carry a drag handle on their right edge.
-
-- Dragging the handle of a leaf column header resizes that column.
-- Dragging the handle of a header above the leaf level resizes every column it spans. The drag is split equally between the spanned columns that are currently rendered.
-- Dragging a row facet header resizes that row facet column. The handle on the corner area resizes all row facet columns together.
-- Double-clicking a handle fits the column to its content.
-
-A width set by the user wins over any measured width and is kept across data updates. The viewmodel's `colSize` for a resized column is marked `"clamped-width"`, so the column stops auto-sizing. That mark is written into the viewmodel's resolved options and is rebuilt on the next `updateData`, so the strategy mark does not survive a data update even though the width does.
 
 ## Cell pooling
 
@@ -185,30 +145,52 @@ Every cell carries data attributes that identify it. They are the contract for h
 
 The grid's container carries `data-grid-id`, unique per grid instance, so a stylesheet can target one grid.
 
-## Highlights
+## Highlights and hover
 
 A highlight marks a cell, a row, a column or a rectangular range of data cells. Each call schedules a draw for the next animation frame and returns a handle, or `null` when the same highlight already exists.
 
-```ts
-const result = grid.highlightRowByDataIndex(12);
-// result is [hash, unsub] or null
-const [hash, unsub] = result!;
-unsub();   // removes this one highlight
+Highlights of one kind accumulate: several rows, several columns or several cells can be highlighted together. Adding a highlight of a different kind clears the existing ones first, and a range highlight always clears everything before it. Every change emits `highlightAdded` or `highlightRemoved` with the `hash` and the rectangle. See [Highlight events](./grid-events.md#highlight-events).
 
-grid.highlightCellByDataIndex(row, col);
-grid.highlightColumnByDataIndex(col);
-grid.highlightRangeByDataIndex(fromRow, fromCol, toRow, toCol);   // any corner order
-grid.clearAllHighlights();
-```
+Highlight and hover both mark cells, but they do different jobs:
 
-Highlights of one kind accumulate: several rows, several columns or several cells can be highlighted together. Adding a highlight of a different kind clears the existing ones first, and a range highlight always clears everything before it. Every change emits `highlightAdded` or `highlightRemoved` with the `hash` and the rectangle. Hover is separate from highlights and does not affect them. See [Highlight events](./grid-events.md#highlight-events) and [Hover](./grid-events.md#hover).
+- A highlight marks cells that your code picks, for example cells that meet a condition. It stays until your code removes it, and adding or removing one emits an event.
+- A hover follows the pointer. It is a tint that changes without a draw, and it emits no event of its own.
+
+The two are separate, so a hover does not change or remove a highlight.
+
+By default the grid tints the hovered row. `GridConfig.hoverEffect` picks which cells a hover covers, `GridConfig.hoverStyleRenderer` how they look, and `grid.setHover` sets a hover from code. See the [hover effect example](../../examples/dist/hover-effect.ts).
+
+See the [highlights example](../../examples/dist/highlights.ts) for highlighting rows, columns and cells that meet a condition.
 
 Cells can also be styled by what they are rather than by index, through [matching rules](./grid-matchall.md).
 
-## GridConfig
+## Pagination
 
-`GridConfig` is passed as the first constructor argument. Pass only the fields to change; everything else keeps its default. Each field, its default and what it controls are documented on the type itself.
+Only the `"flat"` grid with a `FlattenedDataViewModel` supports pagination. `PivotDataViewModel` always holds all of its rows.
 
-## Events
+The viewmodel holds one contiguous block of rows, placed in the source by `totalRows` and `offsetTop`. See [`GridDataViewModel`](../../dist/renderer/grid-data-viewmodel.d.ts#GridDataViewModel). The grid sizes its scroll space from `totalRows`, so the scrollbar represents the whole table, including rows that are not loaded.
 
-The grid emits events for the render cycle, for missing data, for pointer activity on cells and for highlights. Subscribe with `on`, unsubscribe with the returned function or with `off`. Cell events cost nothing until something listens for them. The events, their payloads, and hover are described in [Grid events](./grid-events.md).
+### Loading pages
+
+When scrolling reaches rows the viewmodel does not hold, the next page needs to be loaded. The grid leaves those rows empty and emits `viewDataEmpty` with reason `out-of-range` and the rows in view. `scrollTo` to a row that is not loaded does the same.
+
+The grid does not load anything. Glue code listens for `viewDataEmpty` and requests the rows. With a datamodel, glue code passes the range to `dataModel.getViewModelData`, and the datamodel handles the rest: it queries the datasource for the pages it does not have, keeps a cache of fetched pages and evicts the ones farthest away, and returns params with the block, `totalRows` and `offsetTop` ready for `updateData`. Without a datamodel, your code does all of this itself. See [viewDataEmpty](./grid-events.md#viewdataempty) for a listener that handles both the first fill and scrolling.
+
+TODO[doc] link the pagination example once it is written
+
+### Row indexes with pagination
+
+Most row indexes count rows in the block, not in the source. They change meaning when a new block with a different `offsetTop` arrives:
+
+- `row` in cell events, the range in `renderComplete` and `viewModelDataChanged`, and highlights use the index in the block.
+- The viewmodel's row index methods, `expand`, `collapse`, `toggleExpand` and `getSelectPath`, and `rowIndex` in value row and value cell metadata use the index in the block.
+- `scrollTo("row", n)` and the `viewDataEmpty` range use the index in the source.
+- The source index of a row is its block index plus `offsetTop`.
+
+A highlight stays on the same block index when a new block arrives, so it can end up on a different source row.
+
+### Grouped rows
+
+With grouped rows, `totalRows` counts the rows currently shown: the top-level rows plus the children of every expanded group. Expanding a group adds its children to `totalRows`, and collapsing removes them, so the scroll space and the source index of every row below the group change.
+
+With a datamodel, `dataModel.expand(path)` fetches the first page of the group's children and returns params with updated `totalRows` and `offsetTop`. Further child pages are loaded on scroll, the same way as top-level rows. `dataModel.collapse(path)` hides the children but keeps them cached, so expanding again does not fetch. Changing the sort, filter, grouping or projected columns clears the cache. Without a datamodel, your code recomputes `totalRows` and `offsetTop` after each expand or collapse.

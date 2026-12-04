@@ -123,11 +123,22 @@ export function WithCellPlacement<TBase extends Constructor<HasCellManager>>(Bas
 
 type EventHandler<T> = (payload: T) => void;
 
+/**
+ * Typed events. `TEvents` maps each event name to its payload type, e.g. {@link GridEvents} for the grid.
+ */
 export interface EventEmitter<TEvents extends Record<string, unknown>> {
+  /**
+   * Adds a listener for `event`. Handlers run asynchronously, after the code that raised the event has finished.
+   * Returns a function that removes this listener.
+   */
   on<K extends keyof TEvents>(event: K, handler: EventHandler<TEvents[K]>): () => void;
+  /** Removes `handler` from `event`. Without `handler`, removes every listener of `event`. */
   off<K extends keyof TEvents>(event: K, handler?: EventHandler<TEvents[K]>): void;
+  /** @internal */
   emit<K extends keyof TEvents>(event: K, payload: TEvents[K]): void;
+  /** @internal */
   hasListeners<K extends keyof TEvents>(event: K): boolean;
+  /** @internal */
   forwardFrom<TSource extends Record<string, unknown>>(
     source: EventEmitter<TSource>,
     events: (keyof TSource & keyof TEvents)[]

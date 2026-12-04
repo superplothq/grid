@@ -54,7 +54,7 @@ grid.on("viewDataEmpty", async (payload) => {
 });
 ```
 
-The reported range is what is in view, which can be shorter than a useful page. Widen it to a page size before fetching, as above. See [Pagination](./viewmodel.md#pagination) for how `totalRows` and `offsetTop` place the fetched block.
+The reported range is what is in view, which can be shorter than a useful page. Widen it to a page size before fetching, as above. See [Pagination](./grid.md#pagination) for how `totalRows` and `offsetTop` place the fetched block.
 
 ## viewModelDataChanged
 
@@ -101,7 +101,7 @@ grid.on("cellClick", (payload) => {
 
 ## Highlight events
 
-`highlightAdded` and `highlightRemoved` report changes made through the highlight methods. See [Highlights](./grid.md#highlights).
+`highlightAdded` and `highlightRemoved` report changes made through the highlight methods. See [Highlights and hover](./grid.md#highlights-and-hover).
 
 ```ts
 grid.on("highlightAdded", ({ hash, fromRow, fromCol, toRow, toCol }) => {});
@@ -109,34 +109,6 @@ grid.on("highlightRemoved", ({ hash, fromRow, fromCol, toRow, toCol }) => {});
 ```
 
 `hash` is the same value the highlight method returned, so a listener can match a removal to the highlight it belongs to. A row highlight has `fromCol` `0` and `toCol` `Infinity`, and a column highlight has `fromRow` `0` and `toRow` `Infinity`. `highlightRemoved` fires for an explicit removal through the returned function or `clearAllHighlights`, and for an implicit one, when a highlight of another kind replaces the existing ones.
-
-## Hover
-
-Hover is a transient tint on a set of cells. It needs no redraw: the grid writes a CSS rule into a stylesheet scoped to the grid, rendered cells match it through their data attributes, and the rule is cut to the viewport again after each render. Hover is independent of highlights and emits no events.
-
-**The built-in effect.** `GridConfig.hoverEffect` turns pointer movement into hover. It is a listener on `cellMouseOver` and `cellMouseOut` and nothing more. `"row"`, the default, tints the hovered row. `"column"` tints the column, `"cross"` both, `"cell"` the single cell. Hovering a facet cell tints its whole span in every mode. `"none"` turns the built-in effect off.
-
-**`setHover`.** The method the built-in effect calls, available to consumer code for any other hover behaviour. It takes a list of rectangles, or `null` to clear. Each rectangle is the intersection of a `rows: [from, to]` span and a `cols: [from, to]` span, both inclusive, and an omitted axis means the whole axis:
-
-```ts
-grid.setHover([{ rows: [i, i] }]);                   // row i, with its leaf facet and fixture cells
-grid.setHover([{ cols: [j, j] }]);                   // column j
-grid.setHover([{ rows: [i, i], cols: [j, j] }]);     // one value cell
-grid.setHover([{ rows: [i, i] }, { cols: [j, j] }]); // a cross
-grid.setHover(null);
-```
-
-For example, tinting a row on click instead of on hover:
-
-```ts
-const grid = new Grid({ hoverEffect: "none" }, mountPoint);
-
-grid.on("cellClick", (payload) => {
-  if (payload.cellType === "value") grid.setHover([{ rows: [payload.row, payload.row] }]);
-});
-```
-
-**`hoverStyleRenderer`.** `GridConfig.hoverStyleRenderer` produces the CSS text for the current rectangles. It receives the rectangles and a context with the grid id, the viewport and the number of facet levels. The default tints matching cells by mixing the theme's highlight colour into each surface's background. A custom renderer writes selectors against the cell data attributes and scopes them with `[data-grid-id]`, so the rule applies to one grid.
 
 ## debug_perf:metrics
 
