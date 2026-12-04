@@ -125,7 +125,7 @@ const grid = new Grid(config, mountEl, "flat");
 
 Multiple fixtures on the same side are stacked in array order. For example, two left fixtures produce two sticky columns on the left edge. Each fixture gets its own grid track and offset position.
 
-`placeCellInDom` is provided by the layout when it instantiates the fixture. Besides acquiring the cell from the pool and positioning it, it stamps the identity attributes every grid cell carries (`data-cell-type="fixture"`, `data-fixture-side`, `data-fixture-index`, and the data `data-row` or `data-col` the cell sits on), so fixture cells take part in [cell events](/grid/docs/renderer/events#cellmouseover) and the hover effect like any other cell.
+`placeCellInDom` is provided by the layout when it instantiates the fixture. Besides acquiring the cell from the pool and positioning it, it stamps the identity attributes every grid cell carries (`data-cell-type="fixture"`, `data-fixture-side`, `data-fixture-index`, and the data `data-row` or `data-col` the cell sits on), so fixture cells take part in [cell events](/grid/docs/events#cell-events) and the hover effect like any other cell.
 
 ## Positioning
 

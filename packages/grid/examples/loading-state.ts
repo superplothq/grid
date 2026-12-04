@@ -62,7 +62,7 @@ const progressRenderer: LoadingRenderer = ({ container }) => {
   style.textContent = PROGRESS_STYLES;
   const surface = document.createElement("div");
   surface.className = "progress";
-  surface.innerHTML = `<div class="progress-track"><div class="progress-bar"></div></div><div>Loading rows</div>`;
+  surface.innerHTML = "<div class=\"progress-track\"><div class=\"progress-bar\"></div></div><div>Loading rows</div>";
   container.append(style, surface);
 };
 

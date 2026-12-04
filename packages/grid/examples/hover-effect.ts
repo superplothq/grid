@@ -50,7 +50,7 @@ const sweepHoverStyleRenderer: HoverStyleRenderer = (allRects, ctx) => {
   const { viewport } = ctx;
   const rules = [
     defaultHoverStyleRenderer(rects, ctx),
-    `@keyframes hover-sweep { from { background-position: -100% 0; } to { background-position: 200% 0; } }`,
+    "@keyframes hover-sweep { from { background-position: -100% 0; } to { background-position: 200% 0; } }",
   ];
   for (const rect of rects) {
     const rowFrom = Math.max(rect.rows?.[0] ?? viewport.y0, viewport.y0);
@@ -62,8 +62,8 @@ const sweepHoverStyleRenderer: HoverStyleRenderer = (allRects, ctx) => {
         const delay = (r - rowFrom + c - colFrom) * STAGGER_MS;
         rules.push(
           `[data-grid-id="${ctx.gridId}"] .cell[data-cell-type="value"][data-row="${r}"][data-col="${c}"] {` +
-          ` background-image: linear-gradient(90deg, transparent, color-mix(in srgb, var(--highlight-base-color) 45%, transparent), transparent);` +
-          ` background-size: 50% 100%; background-repeat: no-repeat; background-position: 200% 0;` +
+          " background-image: linear-gradient(90deg, transparent, color-mix(in srgb, var(--highlight-base-color) 45%, transparent), transparent);" +
+          " background-size: 50% 100%; background-repeat: no-repeat; background-position: 200% 0;" +
           ` animation: hover-sweep ${CELL_SWEEP_MS}ms linear ${delay}ms both; }`,
         );
       }

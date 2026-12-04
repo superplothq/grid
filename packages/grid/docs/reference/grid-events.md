@@ -4,82 +4,64 @@ title: Grid events
 
 ## Overview
 
-A `Grid` emits events about its render cycle, about rows it cannot show, about the pointer on its cells and about highlights. Subscribe with `on`, which returns a function that removes that subscription. `off` with a handler removes one subscription, and `off` with only the event name removes all of them.
+A `Grid` emits events through its lifecycle. Glue code registers handlers for these events and reacts to them in the one-way data flow: it changes the viewmodel, sets it on the grid, and draws. See [Data flow and drawing](./grid.md#data-flow-and-drawing).
 
 ```ts
-const unsubscribe = grid.on("renderComplete", (payload) => {
-  statusBar.textContent = `rows ${payload.y0} to ${payload.y1 - 1}`;
+// Register a handler. `on` returns a function that removes it.
+const unsubscribe = grid.on("<event-name>", (payload) => {
+  // react to the payload
 });
 
+// Remove the handler registered above.
 unsubscribe();
-grid.off("renderComplete", handler);
-grid.off("renderComplete");
+
+// Remove one handler by reference, or every handler of the event.
+grid.off("<event-name>", handler);
+grid.off("<event-name>");
 ```
 
-Handlers run asynchronously, on a timer after the emitting code has returned, so a handler never runs in the middle of a render. The payload types are on `GridEvents`.
-
-Ranges in payloads follow the viewmodel's conventions: `x0`, `y0` are inclusive, `x1`, `y1` are exclusive, and row indexes are indexes into the loaded block. The one exception is `viewDataEmpty`, whose rows are source rows, because it reports rows that are not loaded.
+Handlers run asynchronously, after the code that emitted the event has returned, so a handler never runs in the middle of a render. See [`GridEvents`](../../dist/renderer/index.d.ts#GridEvents) for every event and its payload.
 
 ## renderComplete
 
-Emitted after every render, with the range of columns and rows that was drawn.
+Emitted after every render, with the range of columns and rows that was drawn. A render happens on every `draw()`, on every scroll frame, and after a column resize. See [`GridEvents`](../../dist/renderer/index.d.ts#GridEvents) for the payload.
 
-```ts
-grid.on("renderComplete", ({ x0, y0, x1, y1 }) => {
-  // columns x0 to x1 - 1 and rows y0 to y1 - 1 are in the DOM
-});
-```
+Use it for work that needs the drawn cells, and that changes things outside the grid:
 
-A render happens on every `draw()`, on every scroll frame, and after a column resize. Use this event for work that needs the rendered cells to exist, such as positioning an overlay on a cell, or for status display.
+- Read the cells in the DOM, for example to position an overlay next to a cell.
+- Update UI outside the grid, such as a status line with the visible rows, or another element that follows the scroll position.
+
+Do not draw the grid from a `renderComplete` handler. That includes `draw()`, `scheduleDraw()`, `updateData` followed by a draw, a new highlight, and `scrollTo` to a new position. Each one renders the grid again, which emits `renderComplete` again, so the grid redraws without end.
+
+See the [render complete example](../../examples/dist/render-complete.ts).
 
 ## viewDataEmpty
 
 Emitted when the grid has nothing to draw for part of the view. The payload carries a `reason`:
 
-- `{ reason: "no-data" }`. The viewmodel is blank. Emitted by every `draw()` while the grid is in the loading state. See [Loading state](./grid.md#loading-state).
-- `{ reason: "out-of-range", startRow, endRow }`. Rows in view are outside the loaded block. `startRow` to `endRow - 1` are the source rows the view covers. Emitted after a render whose range leaves the block, debounced by `GridConfig.dataFetchDebounceMs`, so a fast scroll produces one event where it stops rather than one per frame.
+- `{ reason: "no-data" }`. The viewmodel's data is in transit: it was made with `createBlank` or cleared with `reset()`. Emitted by every `draw()` in the loading state. A viewmodel that has loaded data with no rows does not emit it. See [Loading state](./grid.md#loading-state).
+- `{ reason: "out-of-range", startRow, endRow }`. With pagination, rows in view are outside the rows the viewmodel holds. `startRow` to `endRow - 1` are the rows in view, as positions in the full table. Emitted after a render whose range leaves the rows the viewmodel holds, debounced by `GridConfig.dataFetchDebounceMs`, so a fast scroll produces one event where it stops rather than one per frame.
 
-This event is the pagination trigger. The grid does not fetch anything. One listener serves both the first fill and every scroll after it:
+This event is the pagination trigger. The grid does not fetch anything: glue code listens, gets the rows, updates the viewmodel and draws. See [Pagination](./grid.md#pagination).
 
-```ts
-grid.on("viewDataEmpty", async (payload) => {
-  const range = payload.reason === "no-data"
-    ? { startRow: 0, endRow: PAGE }
-    : { startRow: payload.startRow, endRow: Math.max(payload.endRow, payload.startRow + PAGE) };
+- The reported range is what is in view, which can be shorter than a useful page. Widen it to a page size before fetching.
+- The event can fire again for the same rows before they arrive, for example on every draw while the grid is loading. Skip a request for rows that are already being fetched.
+- The new rows must cover the reported range. Otherwise the next render emits the event again.
+- A pivot grid has no pagination, so it never emits `out-of-range`.
 
-  const params = await fetchParams(range);   // produces FlattenedDataViewModelParams with totalRows and offsetTop
-  viewModel.updateData(params);
-  grid.data = viewModel;
-  grid.draw();
-});
-```
-
-The reported range is what is in view, which can be shorter than a useful page. Widen it to a page size before fetching, as above. See [Pagination](./grid.md#pagination) for how `totalRows` and `offsetTop` place the fetched block.
+TODO[doc] link the pagination example once it is written
 
 ## viewModelDataChanged
 
-The viewmodel's own `viewportDataChange` event, forwarded by the grid. It fires when the range the grid asked the viewmodel for differs from the previous one, debounced by 50ms on the viewmodel side, and always once after an `updateData`.
+Emitted when the rows or columns in view change, after they stop changing for a short time. It is also emitted after the first draw, and after the first draw that follows each `updateData`, so one handler covers the first rows in view and every scroll after them. See [`GridEvents`](../../dist/renderer/index.d.ts#GridEvents) for the payload.
 
-```ts
-grid.on("viewModelDataChanged", ({ x0, y0, x1, y1 }) => {
-  // the loaded rows and columns now in view
-});
-```
+Use it for work on rows that are already loaded, such as fetching extra details for the rows in view. It does not report missing rows; that is `viewDataEmpty`. Drawing the grid from this handler is safe, because a draw with the same rows in view does not emit it again.
 
-Use it for work that follows what is in view on rows that are already loaded, such as fetching extra detail for the visible rows. It does not report missing rows; that is `viewDataEmpty`. See the JSDoc on [`ViewModelCallbacks`](../../dist/renderer/grid-data-viewmodel.d.ts#ViewModelCallbacks).
+See the [viewport details example](../../examples/dist/viewport-details.ts).
 
 ## Cell events
 
-Three events report the pointer on cells: `cellMouseOver`, `cellMouseOut` and `cellClick`. They share one payload shape, the identity of the cell plus the element and the original mouse event:
-
-```ts
-grid.on("cellClick", (payload) => {
-  // payload: CellTarget & { cell: HTMLElement; originalEvent: MouseEvent }
-  if (payload.cellType === "value") grid.highlightRowByDataIndex(payload.row);
-});
-```
-
-`CellTarget` is a union keyed on `cellType`, which mirrors the `data-cell-type` attribute on the cell:
+Three events report the pointer on cells: `cellMouseOver`, `cellMouseOut` and `cellClick`. They share one payload, [`CellEventPayload`](../../dist/renderer/cell-events.d.ts#CellEventPayload): which cell it is, the cell element and the original mouse event. The fields that tell which cell it is depend on `cellType`:
 
 | `cellType` | Fields | Notes |
 |---|---|---|
@@ -99,17 +81,14 @@ grid.on("cellClick", (payload) => {
 
 **Cost.** Cell events are free until something listens. Resolving which cell is under the pointer only runs while at least one handler is registered for the event. Hover resolution also pauses while the grid scrolls or redraws and resumes 100ms after that activity stops. The cell under the pointer is then resolved again, so a cell that scrolled under a stationary pointer still produces an out and over pair.
 
+See the [cell events example](../../examples/dist/cell-events.ts) for the three events on value cells, row and column headers and the corner.
+
 ## Highlight events
 
-`highlightAdded` and `highlightRemoved` report changes made through the highlight methods. See [Highlights and hover](./grid.md#highlights-and-hover).
+`highlightAdded` and `highlightRemoved` report changes to the grid's highlights. See [Highlights and hover](./grid.md#highlights-and-hover).
 
-```ts
-grid.on("highlightAdded", ({ hash, fromRow, fromCol, toRow, toCol }) => {});
-grid.on("highlightRemoved", ({ hash, fromRow, fromCol, toRow, toCol }) => {});
-```
+Each highlight method returns `[hash, unsub]`, or `null` when the area is already highlighted. `hash` identifies the highlighted area: the same area always gets the same hash. Both events carry the hash, so a listener can tell which highlight an event is about. For example, keep a list of the highlights keyed by hash: add an entry on `highlightAdded`, and remove it on `highlightRemoved`.
 
-`hash` is the same value the highlight method returned, so a listener can match a removal to the highlight it belongs to. A row highlight has `fromCol` `0` and `toCol` `Infinity`, and a column highlight has `fromRow` `0` and `toRow` `Infinity`. `highlightRemoved` fires for an explicit removal through the returned function or `clearAllHighlights`, and for an implicit one, when a highlight of another kind replaces the existing ones.
+`highlightRemoved` fires when a highlight is removed through its `unsub`, through `clearAllHighlights`, or when a highlight of another kind clears it, once for each highlight. See [`HighlightPayload`](../../dist/renderer/index.d.ts#HighlightPayload) for the payload.
 
-## debug_perf:metrics
-
-Emitted after every render with timing and cell pool counts: `timeToRender` in milliseconds, `renderCount`, `nodesActive`, `nodesAppendedInThisFrame`, `nodesDeletedInThisFrame`, `contentCellRerenderCount` and `poolSize`. For diagnosing render performance.
+See the [highlights example](../../examples/dist/highlights.ts).

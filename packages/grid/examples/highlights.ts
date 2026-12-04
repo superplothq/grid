@@ -1,17 +1,19 @@
 /**
  * Highlights
  *
- * Highlight rows, columns or cells that meet a condition, each kind in its own color, and clear them.
+ * Highlight rows, columns or cells that meet a condition, each kind in its own color, toggle rows and columns from
+ * their headers, and follow the highlights through the highlight events.
  *
  * The table shows the monthly revenue of eight stores over one year, in thousands. Four buttons are above the table.
  * "Stores over target" highlights the rows of the stores whose yearly revenue is over the target, in blue. "Strong
  * months" highlights the columns of the months whose median revenue across the stores is over a threshold, in
  * green. "Above store average" highlights each cell that is over the average of its own store, in amber. Each button
- * replaces the highlights of the button before it. "Clear" removes all highlights. A line next to the buttons tells
- * what is highlighted.
+ * removes all highlights first, then adds its own. "Clear" removes all highlights. A click on a row header turns the
+ * highlight of that row on or off, and a click on a column header does the same for that column. A line next to the
+ * buttons tells what is highlighted.
  */
 import Grid, { PivotDataViewModel } from "@superplot/grid/renderer";
-import type { FacetData } from "@superplot/grid/renderer";
+import type { FacetData, HighlightPayload } from "@superplot/grid/renderer";
 
 const YEARLY_TARGET = 1300;
 const MEDIAN_THRESHOLD = 110;
@@ -50,12 +52,19 @@ const median = (values: number[]) => {
 };
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 
+// A row highlight ends at column Infinity, and a column highlight at row Infinity. So the kind of a highlight comes
+// from its payload alone.
+const isRow = (p: HighlightPayload) => p.toCol === Infinity;
+const isColumn = (p: HighlightPayload) => p.toRow === Infinity;
+
 // Steps:
 // 1. Prepare a pivot grid with the stores as the row facet and the months as the column facet.
-// 2. Add four buttons above the grid. Each one computes its condition from the data.
-// 3. For rows, highlight each matching row. For columns, highlight each matching column. For cells, highlight each matching cell.
-// 4. Before each kind, set the highlight color token on the grid container to the color of that kind.
-// 5. On clear, remove all highlights.
+// 2. Add four buttons above the grid. Each one removes all highlights, sets the color of its kind, and highlights
+//    what matches its condition. Clear removes all highlights.
+// 3. Keep the unsub of each highlight under the hash that the highlight method returns.
+// 4. Keep the highlighted areas from highlightAdded and highlightRemoved, keyed by hash, and build the status line
+//    from them.
+// 5. On a row or column header click, call the unsub of its highlight when it has one. Otherwise, highlight it.
 export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): () => void {
   const colors = COLORS[options.theme];
 
@@ -94,45 +103,93 @@ export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): ()
 
   // Each kind of highlight must show in its own color. The grid draws every highlight in the theme token
   // `--highlight-base-color`, so one color applies to all highlights at a time. A highlight of a new kind clears the
-  // highlights of the kind before it, so only one kind shows at a time. So each button sets the token to the color
-  // of its kind, and the new color applies at once.
+  // highlights of the kind before it, so only one kind shows at a time. So each button and each header click sets
+  // the token to the color of its kind, and the new color applies at once.
   const setColor = (color: string) => grid.trackSurfaceContainer.style.setProperty("--highlight-base-color", color);
+
+  // A header click must remove the highlight of its row or column. Only the unsub that the highlight method returned
+  // removes one highlight, so each unsub is kept under the hash the method returned with it. The same area always
+  // gets the same hash, so a button that adds an area again replaces its unsub.
+  const unsubs = new Map<string, () => void>();
+  const keep = (result: ReturnType<Grid["highlightRowByDataIndex"]>) => {
+    if (result) unsubs.set(result[0], result[1]);
+  };
+
+  // The status line must tell what is highlighted, also after the grid clears a kind by itself. The highlight
+  // events report every change with the same hash, so the highlighted areas are kept from the events alone. The
+  // events run after the code that caused them, in order, so the line shows the end state once they have run.
+  const highlighted = new Map<string, HighlightPayload>();
+  function showStatus() {
+    const areas = [...highlighted.values()];
+    const rows = areas.filter(isRow).map((p) => p.fromRow).sort((a, b) => a - b);
+    const columns = areas.filter(isColumn).map((p) => p.fromCol).sort((a, b) => a - b);
+    if (rows.length) log.textContent = `Rows: ${rows.map((s) => stores[s]).join(", ")}.`;
+    else if (columns.length) log.textContent = `Columns: ${columns.map((m) => months[m]).join(", ")}.`;
+    else if (areas.length) log.textContent = `${areas.length} cells over the average of their store.`;
+    else log.textContent = "Select what to highlight.";
+  }
+  grid.on("highlightAdded", (p) => {
+    highlighted.set(p.hash, p);
+    showStatus();
+  });
+  grid.on("highlightRemoved", (p) => {
+    highlighted.delete(p.hash);
+    showStatus();
+  });
 
   // A store over target must stand out across all its months. A row highlight covers the whole row with one box.
   // The row index is the store's index in the data, the same as in the row facet.
   rowsButton.addEventListener("click", () => {
+    grid.clearAllHighlights();
     setColor(colors.row);
-    const matches = stores.flatMap((_, s) => (sum(revenue[s]) > YEARLY_TARGET ? [s] : []));
-    for (const s of matches) grid.highlightRowByDataIndex(s);
-    log.textContent = `${matches.length} stores over the yearly target of ${YEARLY_TARGET}: ${matches.map((s) => stores[s]).join(", ")}.`;
+    stores.forEach((_, s) => {
+      if (sum(revenue[s]) > YEARLY_TARGET) keep(grid.highlightRowByDataIndex(s));
+    });
   });
 
   columnsButton.addEventListener("click", () => {
+    grid.clearAllHighlights();
     setColor(colors.column);
-    const matches = months.flatMap((_, m) => (median(data[m]) > MEDIAN_THRESHOLD ? [m] : []));
-    for (const m of matches) grid.highlightColumnByDataIndex(m);
-    log.textContent = `${matches.length} months with a median over ${MEDIAN_THRESHOLD}: ${matches.map((m) => months[m]).join(", ")}.`;
+    months.forEach((_, m) => {
+      if (median(data[m]) > MEDIAN_THRESHOLD) keep(grid.highlightColumnByDataIndex(m));
+    });
   });
 
   // Each cell is compared to the average of its own store, so a small store shows its good months too.
   cellsButton.addEventListener("click", () => {
+    grid.clearAllHighlights();
     setColor(colors.cell);
-    let count = 0;
     stores.forEach((_, s) => {
       const average = sum(revenue[s]) / months.length;
       months.forEach((_, m) => {
-        if (revenue[s][m] > average) {
-          grid.highlightCellByDataIndex(s, m);
-          count++;
-        }
+        if (revenue[s][m] > average) keep(grid.highlightCellByDataIndex(s, m));
       });
     });
-    log.textContent = `${count} cells over the average of their store.`;
   });
 
-  clearButton.addEventListener("click", () => {
-    grid.clearAllHighlights();
-    log.textContent = "Select what to highlight.";
+  clearButton.addEventListener("click", () => grid.clearAllHighlights());
+
+  // A header click must turn the highlight of its row or column on or off. The highlighted areas tell whether it has
+  // one, and their hash finds its unsub. A highlight of another kind clears the others, so a row header click while
+  // columns are highlighted removes the columns, and the status line follows through the events.
+  grid.on("cellClick", (p) => {
+    if (p.cellType === "row-facet") {
+      const current = [...highlighted.values()].find((h) => isRow(h) && h.fromRow === p.row);
+      if (current) {
+        unsubs.get(current.hash)!();
+      } else {
+        setColor(colors.row);
+        keep(grid.highlightRowByDataIndex(p.row));
+      }
+    } else if (p.cellType === "column-facet") {
+      const current = [...highlighted.values()].find((h) => isColumn(h) && h.fromCol === p.col);
+      if (current) {
+        unsubs.get(current.hash)!();
+      } else {
+        setColor(colors.column);
+        keep(grid.highlightColumnByDataIndex(p.col));
+      }
+    }
   });
 
   return () => el.replaceChildren();

@@ -110,7 +110,7 @@ export type HighlightPayload = {
 export type GridEvents = LayoutEvents & {
   /** A highlight was added. */
   highlightAdded: HighlightPayload;
-  /** A highlight was removed, by its `unsub` or because a new highlight cleared it. */
+  /** A highlight was removed, by its `unsub`, by `clearAllHighlights`, or because a new highlight cleared it. */
   highlightRemoved: HighlightPayload;
 };
 
@@ -658,11 +658,16 @@ export default class Grid extends GridWithEvents {
     }
   }
 
-  /** Removes all highlights. Unlike other removals, it emits no `highlightRemoved`. See {@link Grid} for how highlights work. */
+  /** Removes all highlights and emits `highlightRemoved` for each. See {@link Grid} for how highlights work. */
   clearAllHighlights(): void {
+    const removed: HighlightPayload[] = [];
+    for (const [id, [fromRow, fromCol, toRow, toCol]] of this.#highlights) {
+      removed.push({ hash: fastHash(id), fromRow, fromCol, toRow, toCol });
+    }
     this.#highlights.clear();
     this.#syncHighlightsToLayout();
     this.scheduleDraw();
+    this.#raiseHighlightEvents({ removed, added: [] });
   }
 }
 

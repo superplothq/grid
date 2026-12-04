@@ -174,7 +174,7 @@ The viewmodel holds one contiguous block of rows, placed in the source by `total
 
 When scrolling reaches rows the viewmodel does not hold, the next page needs to be loaded. The grid leaves those rows empty and emits `viewDataEmpty` with reason `out-of-range` and the rows in view. `scrollTo` to a row that is not loaded does the same.
 
-The grid does not load anything. Glue code listens for `viewDataEmpty` and requests the rows. With a datamodel, glue code passes the range to `dataModel.getViewModelData`, and the datamodel handles the rest: it queries the datasource for the pages it does not have, keeps a cache of fetched pages and evicts the ones farthest away, and returns params with the block, `totalRows` and `offsetTop` ready for `updateData`. Without a datamodel, your code does all of this itself. See [viewDataEmpty](./grid-events.md#viewdataempty) for a listener that handles both the first fill and scrolling.
+The grid does not load anything. Glue code listens for `viewDataEmpty` and requests the rows. With a datamodel, glue code passes the range to `dataModel.getViewModelData`, and the datamodel handles the rest: it queries the datasource for the pages it does not have, keeps a cache of fetched pages and evicts the ones farthest away, and returns params with the block, `totalRows` and `offsetTop` ready for `updateData`. Without a datamodel, your code does all of this itself. See [viewDataEmpty](./grid-events.md#viewdataempty).
 
 TODO[doc] link the pagination example once it is written
 
