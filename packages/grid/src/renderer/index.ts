@@ -64,7 +64,7 @@ export type { LayoutEvents, ViewDataEmptyPayload } from "./standard-layout";
 export { PVerticalFixture, PHorizontalFixture } from "./fixture-proto";
 export type { BaseFixtureViewModel } from "./fixture-proto";
 export type { EventEmitter };
-export type { PlaceCellFn, PlaceCellOpts, CellClassList } from "./mixins";
+export type { PlaceCellFn, PlaceCellOpts, CellClassList, CellRole } from "./mixins";
 export {
   textRenderer,
   createChartRenderer,

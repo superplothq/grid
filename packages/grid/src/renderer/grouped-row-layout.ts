@@ -2,9 +2,20 @@ import StandardLayout, { CellRenderResult, ViewModel } from "./standard-layout";
 import { FlatSliceResult, FacetDataContext, FacetRendererContext, CellToMeasure, BaseSliceResult } from "./types";
 import { GridDataViewModel } from "./grid-data-viewmodel";
 import { FlattenedDataViewModel } from "./flattened-data-viewmodel";
+import { RowTreeInfo } from "./cell-decorators";
 
 
 export default class GroupedRowLayout extends StandardLayout {
+  protected getGridRole(sliceData: BaseSliceResult): "grid" | "treegrid" {
+    return (sliceData as FlatSliceResult).rowMeta.length > 0 ? "treegrid" : "grid";
+  }
+
+  protected getRowTree(sliceData: BaseSliceResult, sliceRow: number): RowTreeInfo | undefined {
+    const meta = (sliceData as FlatSliceResult).rowMeta[sliceRow];
+    if (!meta) return undefined;
+    return { level: meta.depth + 1, expanded: meta.isLeaf ? undefined : meta.isExpanded };
+  }
+
   protected renderRowFacets(sliceData: BaseSliceResult, viewModel: ViewModel, ctx: { hintContentDirty: boolean | undefined }): CellRenderResult {
     const cellsToMeasure: CellToMeasure[] = [];
     const adjustCells: { cell: HTMLElement; level: number }[] = [];
@@ -31,6 +42,8 @@ export default class GroupedRowLayout extends StandardLayout {
       };
       const [cell, contentDirty] = this.cellLayoutManager.placeCellInDom({
         key,
+        role: "rowheader",
+        colIndex: gridColOffset + 1,
         gridCol: gridColOffset + 1,
         hintContentDirty,
         cls: ["row-facet", "facet-r-edge", "grouped-row", j === 0 && "row-first", j === flatSlice.rowFacets.length - 1 && "row-last"],

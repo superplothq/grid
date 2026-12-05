@@ -50,6 +50,7 @@ export function mount(el: HTMLElement, ctx: SampleContext): () => void {
       const numRowFacetLevels = this.data!.numRowFacetLevels;
       const [cell, contentDirty] = this.placeCellInDom({
         key: "search-bar",
+        role: "gridcell",
         gridCol: 1,
         hintContentDirty: true,
         cls: ["header", ...fixture.suggestedCls],

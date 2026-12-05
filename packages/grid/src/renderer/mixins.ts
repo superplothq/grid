@@ -16,6 +16,8 @@ export function addOrReplaceChildren(parent: HTMLElement, child: string | HTMLEl
  */
 export type CellClassList = (string | false | null | undefined)[];
 
+export type CellRole = "gridcell" | "columnheader" | "rowheader" | "none" | "hidden";
+
 /**
  * The options a {@link PlaceCellFn} call takes. They decide which element the cell gets, where it sits in the grid,
  * and how it is styled.
@@ -23,10 +25,13 @@ export type CellClassList = (string | false | null | undefined)[];
 export interface PlaceCellOpts {
   /** Identifies the cell across renders. The grid uses the key as given, so give each cell its own key, e.g. a fixture prefix plus the row index in the viewmodel's data (`ln-${viewModel.y0 + j}`). The same key gets the same element on the next render. Keys share one pool with the grid's own cells, so the prefix must not clash with them. */
   key: string;
+  role: CellRole;
   /** CSS classes to add to the cell. */
   cls: CellClassList;
   /** The 1-based CSS grid column line the cell starts at. */
   gridCol: number;
+  /* the cell's column among all columns of the grid, including those not rendered */
+  colIndex?: number;
   /** Set to `true` when the content has not changed since the last render. The returned `contentDirty` is then `true` only for a cell that is new in the DOM. */
   hintContentDirty?: boolean;
   /** Styles to set on the cell: spans (`colspan`, `rowspan`), sticky offsets (`top`, `bottom`, `left`, `right`), a CSS `transform`, and sizes (`width`, `minWidth`, `maxWidth`). Offsets and sizes are in pixels. */

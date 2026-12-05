@@ -97,6 +97,7 @@ class RowNumberFixture extends PVerticalFixture {
       const key = `row-num-${rowIndex}`;
       const [cell, contentDirty] = this.placeCellInDom({
         key,
+        role: "gridcell",
         gridCol: fixtureViewModel.track,
         hintContentDirty: true,
         cls: [...fixtureViewModel.suggestedCls, "data"],

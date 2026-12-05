@@ -88,6 +88,7 @@ class LineNumberFixture extends PVerticalFixture {
 
       const [cell, contentDirty] = this.placeCellInDom({
         key,
+        role: "gridcell",
         gridCol: fixtureViewModel.track,
         hintContentDirty: true,
         // TODO add standard classnames from layout
@@ -132,6 +133,7 @@ class CheckboxFixture extends PVerticalFixture {
 
       const [cell, contentDirty] = this.placeCellInDom({
         key,
+        role: "gridcell",
         gridCol: fixtureViewModel.track,
         hintContentDirty: true,
         cls: [...fixtureViewModel.suggestedCls, "data", j === 0 && "row-first", j === sliceData.sliceNumRows - 1 && "row-last"],
@@ -182,6 +184,7 @@ class FilterFixture extends PHorizontalFixture {
       const gridCol = leftFixtureCount + numRowFacetLevels + i + 1;
       const [cell, contentDirty] = this.placeCellInDom({
         key,
+        role: "gridcell",
         gridCol,
         hintContentDirty: true,
         cls: ["header", ...fixtureViewModel.suggestedCls],
@@ -226,6 +229,7 @@ class AggregationFixture extends PHorizontalFixture {
     const key = "agg-bar";
     const [cell, contentDirty] = this.placeCellInDom({
       key,
+      role: "gridcell",
       gridCol: leftFixtureCount + 1,
       cls: ["header", ...fixtureViewModel.suggestedCls, "h-fixed"],
       hintContentDirty: true,
@@ -274,6 +278,7 @@ class BottomDetailFixture extends PHorizontalFixture {
       const gridCol = leftFixtureCount + numRowFacetLevels + i + 1;
       const [cell, contentDirty] = this.placeCellInDom({
         key,
+        role: "gridcell",
         gridCol,
         hintContentDirty: true,
         cls: ["header", ...fixtureViewModel.suggestedCls],

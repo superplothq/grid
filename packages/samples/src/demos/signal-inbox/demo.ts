@@ -185,6 +185,7 @@ export function mount(el: HTMLElement): () => void {
         const key = `select-${absoluteRowIndex}`;
         const [cell, contentDirty] = this.placeCellInDom({
           key,
+          role: "gridcell",
           gridCol: track,
           cls: ["data", ...suggestedCls, j === n - 1 && "row-last", j === 0 && "row-first"],
           extraStyles: { left: offset },
@@ -237,6 +238,7 @@ export function mount(el: HTMLElement): () => void {
         const key = `action-${absoluteRowIndex}`;
         const [cell, contentDirty] = this.placeCellInDom({
           key,
+          role: "gridcell",
           gridCol: track,
           cls: ["data", ...suggestedCls, j === n - 1 && "row-last", j === 0 && "row-first"],
           extraStyles: { minWidth: CONTACT_WIDTH, maxWidth: CONTACT_WIDTH },

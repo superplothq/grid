@@ -64,6 +64,7 @@ class RowNumberFixture extends PVerticalFixture {
       const rowIndex = viewModel.y0 + j;
       const [cell, contentDirty] = this.placeCellInDom({
         key: `row-num-${rowIndex}`,
+        role: "gridcell",
         gridCol: fixture.track,
         hintContentDirty: true,
         cls: [...fixture.suggestedCls, "data"],
@@ -92,6 +93,7 @@ class SearchFixture extends PHorizontalFixture {
   getCellsToRender(viewModel: BaseViewModel, fixture: BaseFixtureViewModel, slice: BaseSliceResult) {
     const [cell, contentDirty] = this.placeCellInDom({
       key: "search-bar",
+      role: "gridcell",
       gridCol: 1,
       hintContentDirty: true,
       cls: ["header", ...fixture.suggestedCls],

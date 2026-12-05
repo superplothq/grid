@@ -34,6 +34,29 @@ export interface GridConfig {
    * cleared. See {@link HoverStyleRenderer}.
    */
   hoverStyleRenderer: HoverStyleRenderer;
+  /**
+   * Name of the grid that screen readers announce when focus enters it, e.g. `"Sales by region"`. Use it when the
+   * page shows no title for the grid. When it does, use `ariaLabelledBy` instead, so the name always matches the
+   * visible title.
+   *
+   * ```ts
+   * new Grid({ ariaLabel: "Sales by region" }, mountPoint);
+   * ```
+   */
+  ariaLabel?: string;
+  /**
+   * Id of an element on the page whose text names the grid, usually the heading above it. Screen readers announce
+   * that text when focus enters the grid.
+   *
+   * ```html
+   * <h2 id="sales-title">Sales by region</h2>
+   * <div id="grid-mount"></div>
+   * ```
+   * ```ts
+   * new Grid({ ariaLabelledBy: "sales-title" }, document.getElementById("grid-mount")!);
+   * ```
+   */
+  ariaLabelledBy?: string;
 }
 
 export const defaultConfig: GridConfig = {
