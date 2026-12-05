@@ -6,12 +6,13 @@
 // - When a renderer returns content (string, HTMLElement, HTMLElement[], FacetCellContent),
 //   the layout is responsible for placing that content into the DOM via getCommonCellForContainer.
 
+import { cellPlacementDecorator, RowContainerConfig, rowPlacementDecorator } from "./cell-decorators";
 import CellManager from "./cell-manager";
 import { PHorizontalFixture, PVerticalFixture } from "./fixture-proto";
 import { GridConfig } from "./grid-config";
 import { GridDataViewModel } from "./grid-data-viewmodel";
 import PLayout, { BaseViewModel, RenderCtx } from "./layout-proto";
-import { addOrReplaceChildren, WithCellPlacement, WithEvents, PlaceCellFn, PlaceCellOpts } from "./mixins";
+import { addOrReplaceChildren, CellLayoutManager, WithEvents, PlaceCellFn, PlaceCellOpts } from "./mixins";
 import { applyThemeTokens } from "./themes";
 import {
   CellToMeasure,
@@ -132,12 +133,6 @@ export interface CellRenderResult {
   adjustCells: { cell: HTMLElement; level: number }[];
 }
 
-interface RowContainerConfig {
-  key: string;
-  extendTo: "end" | "start" | null;
-  span: number;
-}
-
 function colSizeToCss(colSize: ColAutoSizeConfig | undefined): string {
   if (colSize?.strategy === "static") {
     const s = colSize as IColAutoSizeStrategyStatic;
@@ -146,7 +141,11 @@ function colSizeToCss(colSize: ColAutoSizeConfig | undefined): string {
   return "1fr";
 }
 
-const StandardLayoutBase = WithEvents<LayoutEvents>()(WithCellPlacement(PLayout));
+const StandardLayoutBase = WithEvents<LayoutEvents>()(PLayout);
+
+export interface LayoutOpts {
+  onCellRelease?: (key: string, cell: HTMLElement) => void;
+}
 
 interface ResizeState {
   widthBeforeResize: number;
@@ -179,7 +178,8 @@ export default class StandardLayout extends StandardLayoutBase {
     data: 0,
   };
   #con: HTMLElement;
-  #gridRowManager = new CellManager();
+  protected cellLayoutManager: CellLayoutManager;
+  #gridRowManager = new CellManager<RowContainerConfig>([rowPlacementDecorator]);
   // Structure of the cells in the grid for the current render.
   // - #cellLayout[r] holds the cells of row r. A cell that spans several rows is listed only under its first row.
   // - Column position and spans are not held here yet: the order of cells within a row is arbitrary, and each cell
@@ -221,8 +221,11 @@ export default class StandardLayout extends StandardLayoutBase {
   // only runs when something will observe it.
   #cellEventsResumed: Record<CellEventName, boolean> = { cellMouseOver: false, cellMouseOut: false, cellClick: false };
 
-  constructor(config: GridConfig, mountPoint: HTMLElement, cellManager: CellManager) {
-    super(config, mountPoint, cellManager);
+  constructor(config: GridConfig, mountPoint: HTMLElement, opts: LayoutOpts) {
+    super(config, mountPoint);
+    const cellManager = new CellManager<PlaceCellOpts>([cellPlacementDecorator]);
+    if (opts.onCellRelease) cellManager.onRelease = opts.onCellRelease;
+    this.cellLayoutManager = new CellLayoutManager(cellManager);
 
     this.gridId = String(StandardLayout.#nextGridId++);
     [this.#con, , this.#virtualPanelEl, this.#gridClipEl, this.#hoverStyleEl] = this.#attachShadowDom();
@@ -402,7 +405,7 @@ export default class StandardLayout extends StandardLayoutBase {
   // carries the same identity attributes as layout-owned cells regardless of what getCellsToRender returns.
   #createFixturePlaceCell(side: "top" | "left" | "bottom" | "right", index: number): PlaceCellFn {
     return (opts: PlaceCellOpts) => {
-      const placed = this.placeCellInDom(opts);
+      const placed = this.cellLayoutManager.placeCellInDom(opts);
       const cell = placed[0];
       const data = this.data!;
       cell.dataset.cellType = "fixture";
@@ -478,7 +481,7 @@ export default class StandardLayout extends StandardLayoutBase {
     this.onBeforeMeasure?.();
     let facetHeight = facetSample.getBoundingClientRect().height;
     this.#con.removeChild(facetSample);
-    this.cellManager.onRelease("test-measurement-track", facetSample);
+    this.cellLayoutManager.cellManager.onRelease("test-measurement-track", facetSample);
 
     const headerSample = document.createElement("div");
     headerSample.className = "cell col-header header";
@@ -490,7 +493,7 @@ export default class StandardLayout extends StandardLayoutBase {
     this.onBeforeMeasure?.();
     facetHeight = Math.max(facetHeight, headerSample.getBoundingClientRect().height);
     this.#con.removeChild(headerSample);
-    this.cellManager.onRelease("__measure", headerSample);
+    this.cellLayoutManager.cellManager.onRelease("__measure", headerSample);
 
     const rowFacetDefs = this.data!.facetDefs.row;
     if (rowFacetDefs.length > 0) {
@@ -504,7 +507,7 @@ export default class StandardLayout extends StandardLayoutBase {
       this.onBeforeMeasure?.();
       facetHeight = Math.max(facetHeight, rowHeaderSample.getBoundingClientRect().height);
       this.#con.removeChild(rowHeaderSample);
-      this.cellManager.onRelease("__row_header_measure", rowHeaderSample);
+      this.cellLayoutManager.cellManager.onRelease("__row_header_measure", rowHeaderSample);
     }
 
     this.rowHeightByType.facet = facetHeight;
@@ -1271,7 +1274,7 @@ export default class StandardLayout extends StandardLayoutBase {
     this.#con.style.gridTemplateColumns = template.columns;
     this.#con.style.gridTemplateRows = template.rows;
 
-    this.cellManager.beginFrame();
+    this.cellLayoutManager.cellManager.beginFrame();
     this.#gridRowManager.beginFrame();
     this.#beginCellLayout(viewModel, sliceData.sliceNumRows);
     this.#cellsToMeasure = [];
@@ -1343,7 +1346,7 @@ export default class StandardLayout extends StandardLayoutBase {
           }
         }
 
-        const [cell, contentDirty] = this.placeCellInDom({
+        const [cell, contentDirty] = this.cellLayoutManager.placeCellInDom({
           key,
           gridCol: absCol + 1,
           hintContentDirty,
@@ -1403,7 +1406,7 @@ export default class StandardLayout extends StandardLayoutBase {
       const shouldApplyWidth = isLeafLevel && colspan === 1 && !colDef.colSize.excludeColumnFacets && colDef.colSize.strategy === "clamped-width";
       const clampedSize = shouldApplyWidth ? colDef.colSize as IColAutoSizeStrategyClampedWidth : null;
 
-      const [cell, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty] = this.cellLayoutManager.placeCellInDom({
         key,
         gridCol: numLeftVFixedTrack + merge.start + 1,
         hintContentDirty,
@@ -1520,7 +1523,7 @@ export default class StandardLayout extends StandardLayoutBase {
             const stickyTrackIndex = numLeftFixtures + rfLevel;
             const hFixture = fixtures[side][fi] as PHorizontalFixture;
             const headerKey = `${side}-fixture-rf-${fi}-${rfLevel}`;
-            const [cell, contentDirty] = this.placeCellInDom({
+            const [cell, contentDirty] = this.cellLayoutManager.placeCellInDom({
               key: headerKey,
               gridCol: numLeftFixtures + rfLevel + 1,
               hintContentDirty,
@@ -1575,7 +1578,7 @@ export default class StandardLayout extends StandardLayoutBase {
 
       if (visFromRow > visToRow || visFromCol > visToCol) continue;
 
-      const [el, hlContentDirty] = this.placeCellInDom({
+      const [el, hlContentDirty] = this.cellLayoutManager.placeCellInDom({
         key: `hl-${hl.fromRow};${hl.toRow};${hl.fromCol};${hl.toCol}`,
         hintContentDirty,
         cls: ["highlight-overlay"],
@@ -1599,7 +1602,7 @@ export default class StandardLayout extends StandardLayoutBase {
     this.#con.append(...highlightNodes);
 
     // endFrame returns cells that were not used this render cycle - remove them from DOM but hold it in the pool
-    const cellsToRemove = [...this.cellManager.endFrame(), ...this.#gridRowManager.endFrame()];
+    const cellsToRemove = [...this.cellLayoutManager.cellManager.endFrame(), ...this.#gridRowManager.endFrame()];
     for (const cell of cellsToRemove) {
       cell.remove();
     }
@@ -1666,10 +1669,10 @@ export default class StandardLayout extends StandardLayoutBase {
     const numColFacetLevels = this.data!.numColFacetLevels;
     const { top, bottom } = viewModel.fixtures;
     const rowConfigs: RowContainerConfig[] = [];
-    for (let i = 0; i < numColFacetLevels; i++) rowConfigs.push({ key: `rowcon-header-${i}`, extendTo: "end", span: 1 });
-    for (let i = 0; i < top.length; i++) rowConfigs.push({ key: `rowcon-top-${i}`, extendTo: "end", span: 1 });
-    for (let j = 0; j < numDataRows; j++) rowConfigs.push({ key: `rowcon-data-${viewModel.y0 + j}`, extendTo: null, span: 1 });
-    for (let i = 0; i < bottom.length; i++) rowConfigs.push({ key: `rowcon-bottom-${i}`, extendTo: "start", span: 1 });
+    for (let i = 0; i < numColFacetLevels; i++) rowConfigs.push({ key: `rowcon-header-${i}`, track: rowConfigs.length, extendTo: "end", span: 1 });
+    for (let i = 0; i < top.length; i++) rowConfigs.push({ key: `rowcon-top-${i}`, track: rowConfigs.length, extendTo: "end", span: 1 });
+    for (let j = 0; j < numDataRows; j++) rowConfigs.push({ key: `rowcon-data-${viewModel.y0 + j}`, track: rowConfigs.length, extendTo: null, span: 1 });
+    for (let i = 0; i < bottom.length; i++) rowConfigs.push({ key: `rowcon-bottom-${i}`, track: rowConfigs.length, extendTo: "start", span: 1 });
 
     this.#gridRowConfig = rowConfigs;
     this.#numGridRowCons = rowConfigs.length;
@@ -1690,20 +1693,11 @@ export default class StandardLayout extends StandardLayoutBase {
     let nodesAppended = 0;
     const newRows: HTMLElement[] = [];
     for (let r = 0; r < this.#numGridRowCons; r++) {
-      const { key, extendTo, span } = this.#gridRowConfig[r];
-      const [row, isNewRow] = this.#gridRowManager.acquire(key);
-      if (isNewRow) {
-        row.className = "grid-row";
-        newRows.push(row);
-      }
+      const rowConfig = this.#gridRowConfig[r];
+      const [row, isNewRow] = this.#gridRowManager.acquire(rowConfig.key, rowConfig);
+      if (isNewRow) newRows.push(row);
 
-      let gridRow: string;
-      if (extendTo === "end") gridRow = `${r + 1} / -1`;
-      else if (extendTo === "start") gridRow = `1 / ${r + 2}`;
-      else gridRow = span > 1 ? `${r + 1} / span ${span}` : `${r + 1}`;
-      if (row.style.gridRow !== gridRow) row.style.gridRow = gridRow;
-
-      const cellRowStart = extendTo === "start" ? String(r + 1) : "1";
+      const cellRowStart = rowConfig.extendTo === "start" ? String(r + 1) : "1";
       for (const cell of this.#cellLayout[r]) {
         if (cell.style.gridRowStart !== cellRowStart) cell.style.gridRowStart = cellRowStart;
         if (cell.parentElement !== row) {
@@ -1726,7 +1720,7 @@ export default class StandardLayout extends StandardLayoutBase {
     stickyTrackIndex: number;
     stickyPosition: number;
   }): HTMLElement {
-    const [cell] = this.placeCellInDom({
+    const [cell] = this.cellLayoutManager.placeCellInDom({
       key: opts.key,
       gridCol: opts.gridCol,
       hintContentDirty: opts.hintContentDirty,
@@ -1767,7 +1761,7 @@ export default class StandardLayout extends StandardLayoutBase {
         ? { left: viewModel.fixedLeftVTrackPositions[fi] }
         : { right: viewModel.fixedRightVTrackPositions[fi] };
 
-      const [cell, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty] = this.cellLayoutManager.placeCellInDom({
         key,
         gridCol,
         hintContentDirty,
@@ -2001,7 +1995,7 @@ export default class StandardLayout extends StandardLayoutBase {
 
       const gridRowOffset = viewModel.fixtures.top.length + this.data!.numColFacetLevels;
       const gridColOffset = viewModel.fixtures.left.length;
-      const [cell, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty] = this.cellLayoutManager.placeCellInDom({
         key,
         gridCol: gridColOffset + merge.level + 1,
         hintContentDirty,
@@ -2057,7 +2051,7 @@ export default class StandardLayout extends StandardLayoutBase {
         const absoluteRowIndex = this.data!.numColFacetLevels + viewModel.y0 + j;
         const key = `data-${absoluteColIndex}-${absoluteRowIndex}`;
         const value = colData[j];
-        const [cell, contentDirty] = this.placeCellInDom({
+        const [cell, contentDirty] = this.cellLayoutManager.placeCellInDom({
           key,
           gridCol,
           hintContentDirty,
@@ -2134,11 +2128,11 @@ export default class StandardLayout extends StandardLayoutBase {
     this.emit("debug_perf:metrics", {
       timeToRender: +(performance.now() - ctx.t1).toFixed(2),
       renderCount: this.#renderCount,
-      nodesActive: this.cellManager.activeCount,
+      nodesActive: this.cellLayoutManager.cellManager.activeCount,
       nodesAppendedInThisFrame: additionalMetrics.nodesAppended,
       nodesDeletedInThisFrame: additionalMetrics.cellsToRemove.length,
       contentCellRerenderCount: additionalMetrics.contentCellRerenderCount,
-      poolSize: this.cellManager.poolSize,
+      poolSize: this.cellLayoutManager.cellManager.poolSize,
     });
   }
 

@@ -61,61 +61,27 @@ export type PlaceCellFn = (opts: PlaceCellOpts) => [HTMLElement, boolean];
 type Constructor<T = object> = abstract new (...args: any[]) => T;
 
 interface HasCellManager {
-  cellManager: CellManager;
+  cellManager: CellManager<PlaceCellOpts>;
 }
 
 export function WithCellPlacement<TBase extends Constructor<HasCellManager>>(Base: TBase) {
   abstract class Mixed extends Base {
     placeCellInDom(opts: PlaceCellOpts): [HTMLElement, boolean] {
-      const [cell, isNewlyAcquired] = this.cellManager.acquire(opts.key);
+      const [cell, isNewlyAcquired] = this.cellManager.acquire(opts.key, opts);
       const contentDirty = isNewlyAcquired || !opts.hintContentDirty;
-
-      const cellCls = ["cell", ...opts.cls].filter(Boolean).join(" ");
-      if (cell.className !== cellCls) {
-        cell.className = cellCls;
-      }
-
-      const gridCol = opts.extraStyles.colspan
-        ? `${opts.gridCol} / span ${opts.extraStyles.colspan}`
-        : `${opts.gridCol}`;
-      if (cell.style.gridColumn !== gridCol) {
-        cell.style.gridColumn = gridCol;
-      }
-      const gridRowEnd = opts.extraStyles.rowspan ? `span ${opts.extraStyles.rowspan}` : "";
-      if (cell.style.gridRowEnd !== gridRowEnd) {
-        cell.style.gridRowEnd = gridRowEnd;
-      }
-
-      if (opts.extraStyles.top !== undefined) {
-        cell.style.top = `${opts.extraStyles.top}px`;
-      }
-      if (opts.extraStyles.left !== undefined) {
-        cell.style.left = `${opts.extraStyles.left}px`;
-      }
-      if (opts.extraStyles.bottom !== undefined) {
-        cell.style.bottom = `${opts.extraStyles.bottom}px`;
-      }
-      if (opts.extraStyles.right !== undefined) {
-        cell.style.right = `${opts.extraStyles.right}px`;
-      }
-      if (opts.extraStyles.transform !== undefined && cell.style.transform !== opts.extraStyles.transform) {
-        cell.style.transform = opts.extraStyles.transform;
-      }
-      if (opts.extraStyles.width !== undefined) {
-        cell.style.width = `${opts.extraStyles.width}px`;
-      }
-      if (opts.extraStyles.minWidth !== undefined) {
-        cell.style.minWidth = `${opts.extraStyles.minWidth}px`;
-      }
-      if (opts.extraStyles.maxWidth !== undefined) {
-        cell.style.maxWidth = `${opts.extraStyles.maxWidth}px`;
-      }
-
       return [cell, contentDirty];
     }
   }
   return Mixed;
 }
+
+export class CellLayoutManager extends WithCellPlacement(class {
+  cellManager: CellManager<PlaceCellOpts>;
+
+  constructor(cellManager: CellManager<PlaceCellOpts>) {
+    this.cellManager = cellManager;
+  }
+}) {}
 
 type EventHandler<T> = (payload: T) => void;
 

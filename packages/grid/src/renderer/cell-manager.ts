@@ -1,27 +1,35 @@
-export default class CellManager {
+export interface CellDecorator<TOpts> {
+  apply: (el: HTMLElement, opts: TOpts) => void;
+  clear: (el: HTMLElement) => void;
+}
+
+export default class CellManager<TOpts> {
   #pool: HTMLElement[] = [];
   #activeCells: Map<string, HTMLElement> = new Map();
   #usedKeys: Set<string> = new Set();
+  #decorators: CellDecorator<TOpts>[];
   onRelease: (key: string, cell: HTMLElement) => void = () => {};
+
+  constructor(decorators: CellDecorator<TOpts>[]) {
+    this.#decorators = decorators;
+  }
 
   beginFrame(): void {
     this.#usedKeys.clear();
   }
 
-  acquire(key: string): [HTMLElement, doesNodeRequireAppend: boolean] {
+  acquire(key: string, opts: TOpts): [HTMLElement, isNewlyAcquired: boolean] {
     this.#usedKeys.add(key);
     let cell = this.#activeCells.get(key);
-    if (cell) return [cell, false];
-
-    if (this.#pool.length > 0) {
-      cell = this.#pool.pop()!;
-    } else {
-      cell = document.createElement("div");
-      cell.className = "cell";
+    const isNewlyAcquired = !cell;
+    if (!cell) {
+      cell = this.#pool.length > 0 ? this.#pool.pop()! : document.createElement("div");
+      this.#activeCells.set(key, cell);
     }
-    this.#activeCells.set(key, cell);
 
-    return [cell, true];
+    for (const decorator of this.#decorators) decorator.apply(cell, opts);
+
+    return [cell, isNewlyAcquired];
   }
 
   endFrame(): HTMLElement[] {
@@ -40,12 +48,7 @@ export default class CellManager {
   }
 
   #release(cell: HTMLElement): void {
-    cell.className = "cell";
-    cell.style.cssText = "";
-    cell.innerHTML = "";
-    for (const key of Object.keys(cell.dataset)) {
-      delete cell.dataset[key];
-    }
+    for (let i = this.#decorators.length - 1; i >= 0; i--) this.#decorators[i].clear(cell);
     this.#pool.push(cell);
   }
 

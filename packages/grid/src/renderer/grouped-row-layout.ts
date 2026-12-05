@@ -29,7 +29,7 @@ export default class GroupedRowLayout extends StandardLayout {
       const extraStyles: Record<string, number | string> = {
         left,
       };
-      const [cell, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty] = this.cellLayoutManager.placeCellInDom({
         key,
         gridCol: gridColOffset + 1,
         hintContentDirty,

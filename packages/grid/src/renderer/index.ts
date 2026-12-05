@@ -1,6 +1,5 @@
 import { GridDataViewModel } from "./grid-data-viewmodel";
 import { GridConfig, defaultConfig } from "./grid-config";
-import CellManager from "./cell-manager";
 import { FacetPredicate } from "./types";
 import { applyThemeTokens } from "./themes";
 import StandardLayout, { LayoutEvents, CELL_EVENT_NAMES, CellEventName } from "./standard-layout";
@@ -157,7 +156,6 @@ function fastHash(str: string): string {
 export default class Grid extends GridWithEvents {
   #config: GridConfig;
   #data: GridDataViewModel | undefined;
-  #cellManager: CellManager;
   #layout: StandardLayout;
   #renderCount = 0;
   #highlights: Map<string, [fromRow: number, fromCol: number, toRow: number, toCol: number]> = new Map();
@@ -202,11 +200,9 @@ export default class Grid extends GridWithEvents {
     }
 
 
-    this.#cellManager = new CellManager();
-    if (opts?.onCellRelease) this.#cellManager.onRelease = opts.onCellRelease;
     // TODO[beforeRelease] do it gracefully
     const LayoutClass = layoutType === "flat" ? GroupedRowLayout : StandardLayout;
-    this.#layout = new LayoutClass(this.#config, mountPoint, this.#cellManager);
+    this.#layout = new LayoutClass(this.#config, mountPoint, { onCellRelease: opts?.onCellRelease });
     // TODO[beforeRelease] make it part of the layout opts
     if (opts?.onBeforeMeasure) this.#layout.onBeforeMeasure = opts.onBeforeMeasure;
 
