@@ -79,20 +79,15 @@ class LineNumberFixture extends PVerticalFixture {
     return el;
   }
 
-  getCellsToRender(viewModel: BaseViewModel, fixtureViewModel: BaseFixtureViewModel, sliceData: BaseSliceResult): {
-    nodesToAppend: HTMLElement[];
-  } {
-    const nodesToAppend: HTMLElement[] = [];
-    const numColFacetLevels = this.data!.numColFacetLevels;
-    const fixturesTopLen = (viewModel as any).fixtures?.top?.length ?? 0;
+  getCellsToRender(viewModel: BaseViewModel, fixtureViewModel: BaseFixtureViewModel, sliceData: BaseSliceResult): (HTMLElement | null)[] {
+    const cells: (HTMLElement | null)[] = [];
 
     for (let j = 0; j < sliceData.sliceNumRows; j++) {
       const rowIndex = viewModel.y0 + j;
       const key = `ln-${rowIndex}`;
 
-      const [cell, needAppend, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty] = this.placeCellInDom({
         key,
-        gridRow: fixturesTopLen + numColFacetLevels + j + 1,
         gridCol: fixtureViewModel.track,
         hintContentDirty: true,
         // TODO add standard classnames from layout
@@ -110,10 +105,10 @@ class LineNumberFixture extends PVerticalFixture {
         cell.style.paddingRight = "6px";
       }
 
-      if (needAppend) nodesToAppend.push(cell);
+      cells.push(cell);
     }
 
-    return { nodesToAppend };
+    return cells;
   }
 }
 
@@ -128,20 +123,15 @@ class CheckboxFixture extends PVerticalFixture {
     return cb;
   }
 
-  getCellsToRender(viewModel: BaseViewModel, fixtureViewModel: BaseFixtureViewModel, sliceData: BaseSliceResult): {
-    nodesToAppend: HTMLElement[];
-  } {
-    const nodesToAppend: HTMLElement[] = [];
-    const numColFacetLevels = this.data!.numColFacetLevels;
-    const fixturesTopLen = (viewModel as any).fixtures?.top?.length ?? 0;
+  getCellsToRender(viewModel: BaseViewModel, fixtureViewModel: BaseFixtureViewModel, sliceData: BaseSliceResult): (HTMLElement | null)[] {
+    const cells: (HTMLElement | null)[] = [];
 
     for (let j = 0; j < sliceData.sliceNumRows; j++) {
       const rowIndex = viewModel.y0 + j;
       const key = `chk-${rowIndex}`;
 
-      const [cell, needAppend, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty] = this.placeCellInDom({
         key,
-        gridRow: fixturesTopLen + numColFacetLevels + j + 1,
         gridCol: fixtureViewModel.track,
         hintContentDirty: true,
         cls: [...fixtureViewModel.suggestedCls, "data", j === 0 && "row-first", j === sliceData.sliceNumRows - 1 && "row-last"],
@@ -156,10 +146,10 @@ class CheckboxFixture extends PVerticalFixture {
         cell.replaceChildren(cb);
       }
 
-      if (needAppend) nodesToAppend.push(cell);
+      cells.push(cell);
     }
 
-    return { nodesToAppend };
+    return cells;
   }
 }
 
@@ -180,10 +170,8 @@ class FilterFixture extends PHorizontalFixture {
     return input;
   }
 
-  getCellsToRender(viewModel: BaseViewModel, fixtureViewModel: BaseFixtureViewModel, sliceData: BaseSliceResult): {
-    nodesToAppend: HTMLElement[];
-  } {
-    const nodesToAppend: HTMLElement[] = [];
+  getCellsToRender(viewModel: BaseViewModel, fixtureViewModel: BaseFixtureViewModel, sliceData: BaseSliceResult): (HTMLElement | null)[] {
+    const cells: (HTMLElement | null)[] = [];
     const vm = viewModel as any;
     const numRowFacetLevels = this.data!.numRowFacetLevels;
     const leftFixtureCount = vm.fixtures?.left?.length ?? 0;
@@ -192,9 +180,8 @@ class FilterFixture extends PHorizontalFixture {
       const colIndex = viewModel.x0 + i;
       const key = `filter-col-${colIndex}`;
       const gridCol = leftFixtureCount + numRowFacetLevels + i + 1;
-      const [cell, needAppend, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty] = this.placeCellInDom({
         key,
-        gridRow: fixtureViewModel.track,
         gridCol,
         hintContentDirty: true,
         cls: ["header", ...fixtureViewModel.suggestedCls],
@@ -210,10 +197,10 @@ class FilterFixture extends PHorizontalFixture {
         cell.replaceChildren(input);
         cell.style.borderRight = "1px solid var(--vertical-border-color)";
       }
-      needAppend && nodesToAppend.push(cell);
+      cells[gridCol - 1] = cell;
     }
 
-    return { nodesToAppend };
+    return cells;
   }
 }
 
@@ -228,10 +215,8 @@ class AggregationFixture extends PHorizontalFixture {
 
   headerCell(): null { return null; }
 
-  getCellsToRender(viewModel: BaseViewModel, fixtureViewModel: BaseFixtureViewModel, sliceData: BaseSliceResult): {
-    nodesToAppend: HTMLElement[];
-  } {
-    const nodesToAppend: HTMLElement[] = [];
+  getCellsToRender(viewModel: BaseViewModel, fixtureViewModel: BaseFixtureViewModel, sliceData: BaseSliceResult): (HTMLElement | null)[] {
+    const cells: (HTMLElement | null)[] = [];
     const vm = viewModel as any;
     const numRowFacetLevels = this.data!.numRowFacetLevels;
     const fixedLeftPositions: number[] = vm.fixedLeftVTrackPositions ?? [];
@@ -239,9 +224,8 @@ class AggregationFixture extends PHorizontalFixture {
     const totalCols = leftFixtureCount + numRowFacetLevels + this.data!.numCols;
 
     const key = "agg-bar";
-    const [cell, needAppend, contentDirty] = this.placeCellInDom({
+    const [cell, contentDirty] = this.placeCellInDom({
       key,
-      gridRow: fixtureViewModel.track,
       gridCol: leftFixtureCount + 1,
       cls: ["header", ...fixtureViewModel.suggestedCls, "h-fixed"],
       hintContentDirty: true,
@@ -254,13 +238,11 @@ class AggregationFixture extends PHorizontalFixture {
     if (contentDirty) {
       cell.style.cssText += "font-size:11px;padding:4px 8px;white-space:nowrap;";
       cell.textContent = "Total: 1,234,567  |  Avg: 42.3  |  Min: 1  |  Max: 999";
-    }
-    if (needAppend) {
       cell.dataset.bottomFixtureNodeType = "h-sticky";
-      nodesToAppend.push(cell);
     }
+    cells[leftFixtureCount] = cell;
 
-    return { nodesToAppend };
+    return cells;
   }
 }
 
@@ -280,10 +262,8 @@ class BottomDetailFixture extends PHorizontalFixture {
     return span;
   }
 
-  getCellsToRender(viewModel: BaseViewModel, fixtureViewModel: BaseFixtureViewModel, sliceData: BaseSliceResult): {
-    nodesToAppend: HTMLElement[];
-  } {
-    const nodesToAppend: HTMLElement[] = [];
+  getCellsToRender(viewModel: BaseViewModel, fixtureViewModel: BaseFixtureViewModel, sliceData: BaseSliceResult): (HTMLElement | null)[] {
+    const cells: (HTMLElement | null)[] = [];
     const vm = viewModel as any;
     const numRowFacetLevels = this.data!.numRowFacetLevels;
     const leftFixtureCount = vm.fixtures?.left?.length ?? 0;
@@ -292,9 +272,8 @@ class BottomDetailFixture extends PHorizontalFixture {
       const colIndex = viewModel.x0 + i;
       const key = `btm-detail-col-${colIndex}`;
       const gridCol = leftFixtureCount + numRowFacetLevels + i + 1;
-      const [cell, needAppend, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty] = this.placeCellInDom({
         key,
-        gridRow: fixtureViewModel.track,
         gridCol,
         hintContentDirty: true,
         cls: ["header", ...fixtureViewModel.suggestedCls],
@@ -306,10 +285,10 @@ class BottomDetailFixture extends PHorizontalFixture {
         cell.style.cssText += "font-size:11px;padding:2px 4px;";
         cell.textContent = `${Math.floor(Math.random() * 1000)}`;
       }
-      needAppend && nodesToAppend.push(cell);
+      cells[gridCol - 1] = cell;
     }
 
-    return { nodesToAppend };
+    return cells;
   }
 }
 

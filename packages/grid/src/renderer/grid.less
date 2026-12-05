@@ -18,10 +18,19 @@
   margin-left: calc(-1 * var(--offset-x, 0px));
 }
 
+.grid-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  grid-template-rows: subgrid;
+  pointer-events: none;
+}
+
   /* Base cell styling */
 .cell {
   padding: calc(var(--cell-padding-y) * 1px) calc(var(--cell-padding-x) * 1px);
   margin: 0;
+  pointer-events: auto;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -174,9 +174,8 @@ export function mount(el: HTMLElement): () => void {
       viewModel: BaseViewModel,
       fixtureViewModel: BaseFixtureViewModel,
       sliceData: BaseSliceResult
-    ): { nodesToAppend: HTMLElement[] } {
-      const nodesToAppend: HTMLElement[] = [];
-      const numColFacetLevels = this.data!.numColFacetLevels;
+    ): (HTMLElement | null)[] {
+      const cells: (HTMLElement | null)[] = [];
       const { offset, track, suggestedCls } = fixtureViewModel;
       const n = sliceData.sliceNumRows;
       for (let j = 0; j < n; j++) {
@@ -184,9 +183,8 @@ export function mount(el: HTMLElement): () => void {
         if (!row) continue;
         const absoluteRowIndex = viewModel.y0 + j;
         const key = `select-${absoluteRowIndex}`;
-        const [cell, needAppend, contentDirty] = this.placeCellInDom({
+        const [cell, contentDirty] = this.placeCellInDom({
           key,
-          gridRow: numColFacetLevels + j + 1,
           gridCol: track,
           cls: ["data", ...suggestedCls, j === n - 1 && "row-last", j === 0 && "row-first"],
           extraStyles: { left: offset },
@@ -201,9 +199,9 @@ export function mount(el: HTMLElement): () => void {
           cell.dataset.cellType = "value";
           cell.dataset.row = String(absoluteRowIndex);
         }
-        needAppend && nodesToAppend.push(cell);
+        cells[j] = cell;
       }
-      return { nodesToAppend };
+      return cells;
     }
   }
 
@@ -228,9 +226,8 @@ export function mount(el: HTMLElement): () => void {
       viewModel: BaseViewModel,
       fixtureViewModel: BaseFixtureViewModel,
       sliceData: BaseSliceResult
-    ): { nodesToAppend: HTMLElement[] } {
-      const nodesToAppend: HTMLElement[] = [];
-      const numColFacetLevels = this.data!.numColFacetLevels;
+    ): (HTMLElement | null)[] {
+      const cells: (HTMLElement | null)[] = [];
       const { track, suggestedCls } = fixtureViewModel;
       const n = sliceData.sliceNumRows;
       for (let j = 0; j < n; j++) {
@@ -238,9 +235,8 @@ export function mount(el: HTMLElement): () => void {
         if (!row) continue;
         const absoluteRowIndex = viewModel.y0 + j;
         const key = `action-${absoluteRowIndex}`;
-        const [cell, needAppend, contentDirty] = this.placeCellInDom({
+        const [cell, contentDirty] = this.placeCellInDom({
           key,
-          gridRow: numColFacetLevels + j + 1,
           gridCol: track,
           cls: ["data", ...suggestedCls, j === n - 1 && "row-last", j === 0 && "row-first"],
           extraStyles: { minWidth: CONTACT_WIDTH, maxWidth: CONTACT_WIDTH },
@@ -252,9 +248,9 @@ export function mount(el: HTMLElement): () => void {
           cell.dataset.cellType = "value";
           cell.dataset.row = String(absoluteRowIndex);
         }
-        needAppend && nodesToAppend.push(cell);
+        cells[j] = cell;
       }
-      return { nodesToAppend };
+      return cells;
     }
   }
 

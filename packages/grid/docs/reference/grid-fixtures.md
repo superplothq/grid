@@ -31,7 +31,7 @@ A fixture is a class. Vertical fixtures extend `PVerticalFixture`, horizontal on
 A subclass implements:
 
 - `viewModelKey()`. A name for the fixture.
-- `getCellsToRender(viewModel, fixtureViewModel, slice)`. Called on every render. Places the fixture's cells for the visible range and returns the ones that are new to the DOM as `nodesToAppend`.
+- `getCellsToRender(viewModel, fixtureViewModel, slice)`. Called on every render. Places the fixture's cells for the visible range and returns all of them, including cells that were already on screen. The grid adds them to the DOM. The order of the cells in the array is the order they are placed in the layout: top to bottom for a vertical fixture, starting at the first visible row, and left to right for a horizontal fixture. Use `null` for a position with no cell.
 - For a vertical fixture, `headerCell(ctx)`. Draws the fixture's header cell in the column facet area, with the same return values as a facet header renderer. Return `null` for no header. The width of a vertical fixture follows its `colSize`, which defaults to `"max-cell"`.
 - For a horizontal fixture, `getHeight()`. The height of the fixture row in pixels. `headerCell` is optional and returns nothing by default.
 
@@ -45,7 +45,7 @@ The `viewModel` argument of `getCellsToRender` carries the render range, `x0`, `
 
 ## Placing cells
 
-Fixtures draw through `this.placeCellInDom`, which the grid hands to the fixture. It takes the cell key, grid row and column, classes and positioning styles, and returns the cell element with two flags: whether it is new to the DOM this render, and whether its content has to be drawn. It also stamps the identity attributes every grid cell carries, so fixture cells take part in cell events and the hover effect like any other cell. See [Cell pooling](./grid.md#cell-pooling).
+Fixtures draw through `this.placeCellInDom`, which the grid hands to the fixture. It takes the cell key, grid column, classes and positioning styles, and returns the cell element with a flag that says whether its content has to be drawn. The row a cell sits on comes from its position in the array `getCellsToRender` returns. It also stamps the identity attributes every grid cell carries, so fixture cells take part in cell events and the hover effect like any other cell. See [Cell pooling](./grid.md#cell-pooling).
 
 A left column with row numbers:
 
@@ -59,21 +59,20 @@ class RowNumberFixture extends PVerticalFixture {
   headerCell() { return "#"; }
 
   getCellsToRender(viewModel: BaseViewModel, fixture: BaseFixtureViewModel, slice: BaseSliceResult) {
-    const nodesToAppend: HTMLElement[] = [];
+    const cells: HTMLElement[] = [];
     for (let j = 0; j < slice.sliceNumRows; j++) {
       const rowIndex = viewModel.y0 + j;
-      const [cell, needAppend, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty] = this.placeCellInDom({
         key: `row-num-${rowIndex}`,
-        gridRow: fixture.track + j,
         gridCol: fixture.track,
         hintContentDirty: true,
         cls: [...fixture.suggestedCls, "data"],
         extraStyles: { left: fixture.offset },
       });
       if (contentDirty) cell.textContent = String(this.data!.offsetTop + rowIndex + 1);
-      if (needAppend) nodesToAppend.push(cell);
+      cells[j] = cell;
     }
-    return { nodesToAppend };
+    return cells;
   }
 }
 ```
@@ -91,18 +90,15 @@ class SearchFixture extends PHorizontalFixture {
   getHeight() { return 44; }
 
   getCellsToRender(viewModel: BaseViewModel, fixture: BaseFixtureViewModel, slice: BaseSliceResult) {
-    const nodesToAppend: HTMLElement[] = [];
-    const [cell, needAppend, contentDirty] = this.placeCellInDom({
+    const [cell, contentDirty] = this.placeCellInDom({
       key: "search-bar",
-      gridRow: fixture.track,
       gridCol: 1,
       hintContentDirty: true,
       cls: ["header", ...fixture.suggestedCls],
       extraStyles: { top: fixture.offset, colspan: this.data!.numRowFacetLevels + slice.sliceNumCols },
     });
     if (contentDirty) cell.replaceChildren(buildSearchBar());
-    if (needAppend) nodesToAppend.push(cell);
-    return { nodesToAppend };
+    return [cell];
   }
 }
 ```

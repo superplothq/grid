@@ -54,7 +54,7 @@ There are two abstract base classes, one for each orientation:
 
 Vertical fixtures occupy a column on the left or right edge of the grid. They scroll vertically with data rows but stay fixed horizontally.
 
-- `getCellsToRender` - called on each render cycle with the current viewport. Returns DOM nodes to append to the grid container. Use `this.placeCellInDom`, injected by the layout through the constructor, to create or reuse cells. A subclass that declares its own constructor must forward the constructor arguments to `super`.
+- `getCellsToRender` - called on each render cycle with the current viewport. Returns all placed cells, including cells that were already on screen; the grid adds them to the DOM. The order of the cells in the array is the order they are placed in the layout: top to bottom, starting at the first visible row. Use `null` for a position with no cell. Use `this.placeCellInDom`, injected by the layout through the constructor, to create or reuse cells. A subclass that declares its own constructor must forward the constructor arguments to `super`.
 - `headerCell` - renders the fixture's header cell in the column facet area (the corner where column headers and the fixture column intersect). Return `null` to skip the header.
 - `colSize` - controls the column width strategy. Defaults to `"max-cell"` (auto-size to content).
 
@@ -63,7 +63,7 @@ Vertical fixtures occupy a column on the left or right edge of the grid. They sc
 Horizontal fixtures occupy a row at the top or bottom edge of the grid. They scroll horizontally with data columns but stay fixed vertically.
 
 - `getHeight` - returns the fixture's row height in pixels. Called during measurement to calculate the grid's total height.
-- `getCellsToRender` - same as vertical fixtures; called each render cycle.
+- `getCellsToRender` - same as vertical fixtures; called each render cycle. The cells in the returned array are placed left to right.
 - `headerCell` - optional; renders a header cell in the row facet area. Default implementation returns `undefined` (no header).
 
 ## BaseFixtureViewModel
@@ -91,13 +91,12 @@ class RowNumberFixture extends PVerticalFixture {
   headerCell() { return "#"; }
 
   getCellsToRender(viewModel, fixtureViewModel, sliceData) {
-    const nodesToAppend: HTMLElement[] = [];
+    const cells: HTMLElement[] = [];
     for (let j = 0; j < sliceData.sliceNumRows; j++) {
       const rowIndex = viewModel.y0 + j;
       const key = `row-num-${rowIndex}`;
-      const [cell, needAppend, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty] = this.placeCellInDom({
         key,
-        gridRow: fixtureViewModel.track + j,
         gridCol: fixtureViewModel.track,
         hintContentDirty: true,
         cls: [...fixtureViewModel.suggestedCls, "data"],
@@ -105,9 +104,9 @@ class RowNumberFixture extends PVerticalFixture {
       });
 
       if (contentDirty) cell.textContent = String(rowIndex + 1);
-      if (needAppend) nodesToAppend.push(cell);
+      cells[j] = cell;
     }
-    return { nodesToAppend };
+    return cells;
   }
 }
 

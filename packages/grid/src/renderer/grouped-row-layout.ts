@@ -8,9 +8,8 @@ export default class GroupedRowLayout extends StandardLayout {
   protected renderRowFacets(sliceData: BaseSliceResult, viewModel: ViewModel, ctx: { hintContentDirty: boolean | undefined }): CellRenderResult {
     const cellsToMeasure: CellToMeasure[] = [];
     const adjustCells: { cell: HTMLElement; level: number }[] = [];
-    const nodesToAppend: HTMLElement[] = [];
     const flatSlice = sliceData as FlatSliceResult;
-    if (!flatSlice.rowFacets || flatSlice.rowFacets.length === 0) return { cellsToMeasure, adjustCells, nodesToAppend };
+    if (!flatSlice.rowFacets || flatSlice.rowFacets.length === 0) return { cellsToMeasure, adjustCells };
 
     const numColFacetLevels = this.data!.numColFacetLevels;
     const hintContentDirty = ctx.hintContentDirty;
@@ -30,9 +29,8 @@ export default class GroupedRowLayout extends StandardLayout {
       const extraStyles: Record<string, number | string> = {
         left,
       };
-      const [cell, needAppend, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty] = this.placeCellInDom({
         key,
-        gridRow: gridRowOffset + numColFacetLevels + j + 1,
         gridCol: gridColOffset + 1,
         hintContentDirty,
         cls: ["row-facet", "facet-r-edge", "grouped-row", j === 0 && "row-first", j === flatSlice.rowFacets.length - 1 && "row-last"],
@@ -71,9 +69,9 @@ export default class GroupedRowLayout extends StandardLayout {
       cell.dataset.level = "0";
       // Used by changeLeftStickyTrackWidth to shift subsequent track cells' style.left during live drag
       cell.dataset.leftStickyTrackIndex = String(this.numLeftFixtures);
-      needAppend && nodesToAppend.push(cell);
+      this.addCellToLayout(gridRowOffset + numColFacetLevels + j, cell);
       adjustCells.push({ cell, level: gridColOffset });
     }
-    return { cellsToMeasure, adjustCells, nodesToAppend };
+    return { cellsToMeasure, adjustCells };
   }
 }

@@ -377,10 +377,9 @@ export function mount(el: HTMLElement): () => void {
         ctx.cell.style.setProperty(vBorderSide, "1px solid var(--vertical-border-color)");
         return buildHeader(col);
       }
-      getCellsToRender(viewModel: BaseViewModel, fixtureViewModel: BaseFixtureViewModel, sliceData: BaseSliceResult): { nodesToAppend: HTMLElement[] } {
-        const nodesToAppend: HTMLElement[] = [];
+      getCellsToRender(viewModel: BaseViewModel, fixtureViewModel: BaseFixtureViewModel, sliceData: BaseSliceResult): (HTMLElement | null)[] {
+        const cells: (HTMLElement | null)[] = [];
         const col = colsForSide()[slot];
-        const numColFacetLevels = this.data!.numColFacetLevels;
         const { offset, track, suggestedCls } = fixtureViewModel;
         const n = sliceData.sliceNumRows;
         for (let j = 0; j < n; j++) {
@@ -388,9 +387,8 @@ export function mount(el: HTMLElement): () => void {
           if (!server) continue;
           const absRow = viewModel.y0 + j;
           const key = `${side}-${slot}-${absRow}`;
-          const [cell, needAppend, contentDirty] = this.placeCellInDom({
+          const [cell, contentDirty] = this.placeCellInDom({
             key,
-            gridRow: numColFacetLevels + j + 1,
             gridCol: track,
             cls: ["data", ...suggestedCls],
             extraStyles: side === "left" ? { left: offset, minWidth: col.width, maxWidth: col.width } : { minWidth: col.width, maxWidth: col.width },
@@ -408,9 +406,9 @@ export function mount(el: HTMLElement): () => void {
             cell.dataset.cellType = "value";
             cell.dataset.row = String(absRow);
           }
-          needAppend && nodesToAppend.push(cell);
+          cells[j] = cell;
         }
-        return { nodesToAppend };
+        return cells;
       }
     };
   }

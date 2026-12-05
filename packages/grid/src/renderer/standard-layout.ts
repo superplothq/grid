@@ -130,7 +130,12 @@ export interface ViewModel extends BaseViewModel {
 export interface CellRenderResult {
   cellsToMeasure: CellToMeasure[];
   adjustCells: { cell: HTMLElement; level: number }[];
-  nodesToAppend: HTMLElement[];
+}
+
+interface RowContainerConfig {
+  key: string;
+  extendTo: "end" | "start" | null;
+  span: number;
 }
 
 function colSizeToCss(colSize: ColAutoSizeConfig | undefined): string {
@@ -174,6 +179,17 @@ export default class StandardLayout extends StandardLayoutBase {
     data: 0,
   };
   #con: HTMLElement;
+  #gridRowManager = new CellManager();
+  // Structure of the cells in the grid for the current render.
+  // - #cellLayout[r] holds the cells of row r. A cell that spans several rows is listed only under its first row.
+  // - Column position and spans are not held here yet: the order of cells within a row is arbitrary, and each cell
+  //   carries its column and spans through CSS grid properties.
+  // - Only the cells listed here are rendered. It is filled again on every render, and cells that are not placed
+  //   again are released to the pool.
+  // - The config of each row is in #gridRowConfig.
+  #cellLayout: HTMLElement[][] = [];
+  #gridRowConfig: RowContainerConfig[] = [];
+  #numGridRowCons = 0;
   #virtualPanelEl: HTMLElement;
   #gridClipEl: HTMLElement;
   #scrollRAF: number | null = null;
@@ -392,10 +408,7 @@ export default class StandardLayout extends StandardLayoutBase {
       cell.dataset.cellType = "fixture";
       cell.dataset.fixtureSide = side;
       cell.dataset.fixtureIndex = String(index);
-      if (side === "left" || side === "right") {
-        const dataRowStart = this.#fixtures.top.length + data.numColFacetLevels + 1;
-        cell.dataset.row = String(opts.gridRow - dataRowStart + data.viewport.y0);
-      } else {
+      if (side === "top" || side === "bottom") {
         const dataColStart = this.#fixtures.left.length + data.numRowFacetLevels + 1;
         cell.dataset.col = String(opts.gridCol - dataColStart + data.viewport.x0);
       }
@@ -1259,6 +1272,8 @@ export default class StandardLayout extends StandardLayoutBase {
     this.#con.style.gridTemplateRows = template.rows;
 
     this.cellManager.beginFrame();
+    this.#gridRowManager.beginFrame();
+    this.#beginCellLayout(viewModel, sliceData.sliceNumRows);
     this.#cellsToMeasure = [];
     for (let i = 0; i < numLeftVFixedTrack; i++) {
       this.#postRenderAdjustLeftCellsPerLevel.push([]);
@@ -1268,8 +1283,6 @@ export default class StandardLayout extends StandardLayoutBase {
     }
 
     // render corner cells which results from intersection of row and column facets
-    let nodeAppendList: HTMLElement[] = [];
-
     const axis = this.data!.facetDefs.axis;
     const rowFacetDefs = this.data!.facetDefs.row.filter(d => !d.pseudo);
     const colFacetDefs = this.data!.facetDefs.col.filter(d => !d.pseudo);
@@ -1277,7 +1290,7 @@ export default class StandardLayout extends StandardLayoutBase {
     const numRowFacetLevels = this.data!.numRowFacetLevels;
 
     // render left fixture header cells
-    const fixtureHeaderOpts = { numColFacetLevels, viewModel, hintContentDirty, nodeAppendList };
+    const fixtureHeaderOpts = { numColFacetLevels, viewModel, hintContentDirty };
     this.#renderFixtureHeaders(fixtures.left, "left", { ...fixtureHeaderOpts, gridColStart: 1 });
 
     // render corner cells which results from intersection of row and column facets
@@ -1330,9 +1343,8 @@ export default class StandardLayout extends StandardLayoutBase {
           }
         }
 
-        const [cell, needAppend, contentDirty] = this.placeCellInDom({
+        const [cell, contentDirty] = this.placeCellInDom({
           key,
-          gridRow: hRow + 1,
           gridCol: absCol + 1,
           hintContentDirty,
           cls: cmnCornerCls,
@@ -1359,7 +1371,7 @@ export default class StandardLayout extends StandardLayoutBase {
         cell.dataset.cellType = "header";
         cell.dataset.level = String(hRow);
         cell.dataset.trackIndex = String(absCol);
-        needAppend && nodeAppendList.push(cell);
+        this.addCellToLayout(hRow, cell);
         const hasHorizontalSpan = shouldSpan && axis === "col";
         if (!hasHorizontalSpan) {
           // only push cells that are not merged horizontally otherwise incorrect cell size will be reported
@@ -1391,9 +1403,8 @@ export default class StandardLayout extends StandardLayoutBase {
       const shouldApplyWidth = isLeafLevel && colspan === 1 && !colDef.colSize.excludeColumnFacets && colDef.colSize.strategy === "clamped-width";
       const clampedSize = shouldApplyWidth ? colDef.colSize as IColAutoSizeStrategyClampedWidth : null;
 
-      const [cell, needAppend, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty] = this.placeCellInDom({
         key,
-        gridRow: merge.level + 1,
         gridCol: numLeftVFixedTrack + merge.start + 1,
         hintContentDirty,
         cls: ["col-facet", "header", colDef.colSize.excludeColumnFacets && "skp-sz", isLeafLevel ? "facet-b-edge" : "non-leaf", merge.start + merge.spanPrimary === numDataColsVisible && "r-edge"],
@@ -1435,7 +1446,7 @@ export default class StandardLayout extends StandardLayoutBase {
       //                          3                          7      <- level=0
       cell.dataset.col = String(colIndex + colspan - 1);
       cell.style.zIndex = `${999 - merge.start}`;
-      needAppend && nodeAppendList.push(cell);
+      this.addCellToLayout(merge.level, cell);
       if (isLeafLevel) {
         this.#cellsToMeasure.push({ cell, sizeKey: colIndex, region: "center" });
       }
@@ -1444,12 +1455,10 @@ export default class StandardLayout extends StandardLayoutBase {
     // Render row facets
     const rowFacetResult = this.renderRowFacets(sliceData, viewModel, { hintContentDirty });
     this.#addCellRenderResult(rowFacetResult);
-    nodeAppendList.push(...rowFacetResult.nodesToAppend);
 
     // Render data region
     const dataResult = this.renderDataCells(sliceData, viewModel, { hintContentDirty });
     this.#addCellRenderResult(dataResult);
-    nodeAppendList.push(...dataResult.nodesToAppend);
     const contentCellRerenderCount = dataResult.contentCellRerenderCount;
 
     // render fixtures
@@ -1473,36 +1482,46 @@ export default class StandardLayout extends StandardLayoutBase {
         }
         const suggestedCls = [`${side}-fixture`];
         if ((side === "left" || side === "right") && fi === fixtures[side].length - 1) suggestedCls.push("last-fixture");
-        const fixtureResult = inst.getCellsToRender(viewModel, { offset, track, suggestedCls }, sliceData);
+        const fixtureCells = inst.getCellsToRender(viewModel, { offset, track, suggestedCls }, sliceData);
         const stickyTrackAttr = `${side}StickyTrackIndex`;
-        for (const node of fixtureResult.nodesToAppend) node.dataset[stickyTrackAttr] = String(fi);
-        nodeAppendList.push(...fixtureResult.nodesToAppend);
-        if (side === "left") this.#postRenderAdjustLeftCellsPerLevel[fi].push(...fixtureResult.nodesToAppend);
-        else if (side === "right") {
-          for (const node of fixtureResult.nodesToAppend) {
-            node.style.right = `${viewModel.fixedRightVTrackPositions[fi]}px`;
-            node.style.left = "";
+        for (let idx = 0; idx < fixtureCells.length; idx++) {
+          const node = fixtureCells[idx];
+          if (!node) continue;
+          node.dataset[stickyTrackAttr] = String(fi);
+          if (side === "top" || side === "bottom") {
+            this.addCellToLayout(track - 1, node);
+          } else {
+            // left or right
+            node.dataset.row = String(viewModel.y0 + idx);
+            const rowSpan = node.style.gridRowEnd ? parseInt(node.style.gridRowEnd.slice(5), 10) : 1;
+            this.addCellToLayout(gridRowOffset + idx, node, rowSpan);
+
+            if (side === "left") this.#postRenderAdjustLeftCellsPerLevel[fi].push(node);
+            else {
+              node.style.right = `${viewModel.fixedRightVTrackPositions[fi]}px`;
+              node.style.left = "";
+              this.#postRenderAdjustRightCellsPerLevel[fi].push(node);
+            }
           }
-          this.#postRenderAdjustRightCellsPerLevel[fi].push(...fixtureResult.nodesToAppend);
-        } else if (side === "top" || side === "bottom") {
+        }
+        if (side === "top" || side === "bottom") {
           for (let lfi = 0; lfi < fixtures.left.length; lfi++) {
-            const [cell, needAppend] = this.#createFixtureSpacerCell({
+            const cell = this.#createFixtureSpacerCell({
               key: `${side}-fixture-left-empty-${fi}-${lfi}`,
-              gridRow: track, gridCol: lfi + 1, hintContentDirty,
+              gridCol: lfi + 1, hintContentDirty,
               hFixtureSide: side, hFixtureOffset: offset,
               stickyRegion: "left", stickyTrackIndex: lfi,
               stickyPosition: viewModel.fixedLeftVTrackPositions[lfi],
             });
-            needAppend && nodeAppendList.push(cell);
+            this.addCellToLayout(track - 1, cell);
             this.#postRenderAdjustLeftCellsPerLevel[lfi].push(cell);
           }
           for (let rfLevel = 0; rfLevel < numRowFacetLevels; rfLevel++) {
             const stickyTrackIndex = numLeftFixtures + rfLevel;
             const hFixture = fixtures[side][fi] as PHorizontalFixture;
             const headerKey = `${side}-fixture-rf-${fi}-${rfLevel}`;
-            const [cell, needAppend, contentDirty] = this.placeCellInDom({
+            const [cell, contentDirty] = this.placeCellInDom({
               key: headerKey,
-              gridRow: track,
               gridCol: numLeftFixtures + rfLevel + 1,
               hintContentDirty,
               cls: ["header", `${side}-fixture`, "fixture-isect-left"],
@@ -1528,18 +1547,18 @@ export default class StandardLayout extends StandardLayoutBase {
             cell.dataset.level = String(rfLevel);
             cell.dataset.trackIndex = String(stickyTrackIndex);
             cell.dataset.leftStickyTrackIndex = String(stickyTrackIndex);
-            needAppend && nodeAppendList.push(cell);
+            this.addCellToLayout(track - 1, cell);
             this.#postRenderAdjustLeftCellsPerLevel[stickyTrackIndex].push(cell);
           }
           for (let rfi = 0; rfi < fixtures.right.length; rfi++) {
-            const [cell, needAppend] = this.#createFixtureSpacerCell({
+            const cell = this.#createFixtureSpacerCell({
               key: `${side}-fixture-right-empty-${fi}-${rfi}`,
-              gridRow: track, gridCol: numLeftVFixedTrack + numDataColsVisible + rfi + 1, hintContentDirty,
+              gridCol: numLeftVFixedTrack + numDataColsVisible + rfi + 1, hintContentDirty,
               hFixtureSide: side, hFixtureOffset: offset,
               stickyRegion: "right", stickyTrackIndex: rfi,
               stickyPosition: viewModel.fixedRightVTrackPositions[rfi],
             });
-            needAppend && nodeAppendList.push(cell);
+            this.addCellToLayout(track - 1, cell);
             this.#postRenderAdjustRightCellsPerLevel[rfi].push(cell);
           }
         }
@@ -1547,6 +1566,7 @@ export default class StandardLayout extends StandardLayoutBase {
     }
 
     // draw highlights if present
+    const highlightNodes: HTMLElement[] = [];
     for (const hl of viewModel.highlights) {
       const visFromRow = Math.max(hl.fromRow, viewModel.y0);
       const visToRow = Math.min(hl.toRow, viewModel.y1 - 1);
@@ -1555,11 +1575,10 @@ export default class StandardLayout extends StandardLayoutBase {
 
       if (visFromRow > visToRow || visFromCol > visToCol) continue;
 
-      const [el, needAppend, hlContentDirty] = this.placeCellInDom({
+      const [el, hlContentDirty] = this.placeCellInDom({
         key: `hl-${hl.fromRow};${hl.toRow};${hl.fromCol};${hl.toCol}`,
         hintContentDirty,
         cls: ["highlight-overlay"],
-        gridRow: gridRowOffset + (visFromRow - viewModel.y0) + 1,
         gridCol: numLeftVFixedTrack + (visFromCol - viewModel.x0) + 1,
         extraStyles: {
           rowspan: visToRow - visFromRow + 1,
@@ -1569,17 +1588,20 @@ export default class StandardLayout extends StandardLayoutBase {
       if (hlContentDirty) {
         addOrReplaceChildren(el, "");
       }
+      const hlRowStart = String(gridRowOffset + (visFromRow - viewModel.y0) + 1);
+      if (el.style.gridRowStart !== hlRowStart) el.style.gridRowStart = hlRowStart;
 
-      needAppend && nodeAppendList.push(el);
+      if (!el.parentElement) highlightNodes.push(el);
     }
 
     // append all cells to the DOM in one go
-    this.#con.append(...nodeAppendList);
+    const nodesAppended = this.#mountRows() + highlightNodes.length;
+    this.#con.append(...highlightNodes);
 
     // endFrame returns cells that were not used this render cycle - remove them from DOM but hold it in the pool
-    const cellsToRemove = this.cellManager.endFrame();
+    const cellsToRemove = [...this.cellManager.endFrame(), ...this.#gridRowManager.endFrame()];
     for (const cell of cellsToRemove) {
-      this.#con.removeChild(cell);
+      cell.remove();
     }
 
     this.onBeforeMeasure?.();
@@ -1622,9 +1644,9 @@ export default class StandardLayout extends StandardLayoutBase {
       this.#repositionTrackWithInitVal = false;
       const vmUpdated = this.calculateViewModel();
       this.#applyInitTrackPositions(vmUpdated);
-      this.#raiseRenderCompleteEvent(vmUpdated, ctx, { nodeAppendList, cellsToRemove, contentCellRerenderCount });
+      this.#raiseRenderCompleteEvent(vmUpdated, ctx, { nodesAppended, cellsToRemove, contentCellRerenderCount });
     } else {
-      this.#raiseRenderCompleteEvent(viewModel, ctx, { nodeAppendList, cellsToRemove, contentCellRerenderCount });
+      this.#raiseRenderCompleteEvent(viewModel, ctx, { nodesAppended, cellsToRemove, contentCellRerenderCount });
     }
 
     this.#postRenderAdjustLeftCellsPerLevel.length = 0;
@@ -1640,9 +1662,62 @@ export default class StandardLayout extends StandardLayoutBase {
     }
   }
 
+  #beginCellLayout(viewModel: ViewModel, numDataRows: number): void {
+    const numColFacetLevels = this.data!.numColFacetLevels;
+    const { top, bottom } = viewModel.fixtures;
+    const rowConfigs: RowContainerConfig[] = [];
+    for (let i = 0; i < numColFacetLevels; i++) rowConfigs.push({ key: `rowcon-header-${i}`, extendTo: "end", span: 1 });
+    for (let i = 0; i < top.length; i++) rowConfigs.push({ key: `rowcon-top-${i}`, extendTo: "end", span: 1 });
+    for (let j = 0; j < numDataRows; j++) rowConfigs.push({ key: `rowcon-data-${viewModel.y0 + j}`, extendTo: null, span: 1 });
+    for (let i = 0; i < bottom.length; i++) rowConfigs.push({ key: `rowcon-bottom-${i}`, extendTo: "start", span: 1 });
+
+    this.#gridRowConfig = rowConfigs;
+    this.#numGridRowCons = rowConfigs.length;
+    for (let r = 0; r < this.#numGridRowCons; r++) {
+      if (this.#cellLayout[r]) this.#cellLayout[r].length = 0;
+      else this.#cellLayout[r] = [];
+    }
+    this.#cellLayout.length = rowConfigs.length;
+  }
+
+  protected addCellToLayout(rowTrack: number, cell: HTMLElement, rowSpan = 1): void {
+    this.#cellLayout[rowTrack].push(cell);
+    const rowConfig = this.#gridRowConfig[rowTrack];
+    if (rowSpan > rowConfig.span) rowConfig.span = rowSpan;
+  }
+
+  #mountRows(): number {
+    let nodesAppended = 0;
+    const newRows: HTMLElement[] = [];
+    for (let r = 0; r < this.#numGridRowCons; r++) {
+      const { key, extendTo, span } = this.#gridRowConfig[r];
+      const [row, isNewRow] = this.#gridRowManager.acquire(key);
+      if (isNewRow) {
+        row.className = "grid-row";
+        newRows.push(row);
+      }
+
+      let gridRow: string;
+      if (extendTo === "end") gridRow = `${r + 1} / -1`;
+      else if (extendTo === "start") gridRow = `1 / ${r + 2}`;
+      else gridRow = span > 1 ? `${r + 1} / span ${span}` : `${r + 1}`;
+      if (row.style.gridRow !== gridRow) row.style.gridRow = gridRow;
+
+      const cellRowStart = extendTo === "start" ? String(r + 1) : "1";
+      for (const cell of this.#cellLayout[r]) {
+        if (cell.style.gridRowStart !== cellRowStart) cell.style.gridRowStart = cellRowStart;
+        if (cell.parentElement !== row) {
+          row.appendChild(cell);
+          nodesAppended++;
+        }
+      }
+    }
+    this.#con.append(...newRows);
+    return nodesAppended + newRows.length;
+  }
+
   #createFixtureSpacerCell(opts: {
     key: string;
-    gridRow: number;
     gridCol: number;
     hintContentDirty: boolean | undefined;
     hFixtureSide: "top" | "bottom";
@@ -1650,10 +1725,9 @@ export default class StandardLayout extends StandardLayoutBase {
     stickyRegion: "left" | "right";
     stickyTrackIndex: number;
     stickyPosition: number;
-  }): [HTMLElement, boolean] {
-    const [cell, needAppend] = this.placeCellInDom({
+  }): HTMLElement {
+    const [cell] = this.placeCellInDom({
       key: opts.key,
-      gridRow: opts.gridRow,
       gridCol: opts.gridCol,
       hintContentDirty: opts.hintContentDirty,
       cls: ["header", `${opts.hFixtureSide}-fixture`, "fixture-spacer", `fixture-isect-${opts.stickyRegion}`],
@@ -1666,7 +1740,7 @@ export default class StandardLayout extends StandardLayoutBase {
     cell.dataset.cellType = "header";
     cell.dataset.level = "0";
     cell.dataset.trackIndex = String(opts.stickyTrackIndex);
-    return [cell, needAppend];
+    return cell;
   }
 
   #renderFixtureHeaders(
@@ -1677,10 +1751,9 @@ export default class StandardLayout extends StandardLayoutBase {
       viewModel: ViewModel;
       hintContentDirty: boolean | undefined;
       gridColStart: number;
-      nodeAppendList: HTMLElement[];
     },
   ): void {
-    const { numColFacetLevels, viewModel, hintContentDirty, gridColStart, nodeAppendList } = opts;
+    const { numColFacetLevels, viewModel, hintContentDirty, gridColStart } = opts;
     const adjustArray = side === "left"
       ? this.#postRenderAdjustLeftCellsPerLevel
       : this.#postRenderAdjustRightCellsPerLevel;
@@ -1694,9 +1767,8 @@ export default class StandardLayout extends StandardLayoutBase {
         ? { left: viewModel.fixedLeftVTrackPositions[fi] }
         : { right: viewModel.fixedRightVTrackPositions[fi] };
 
-      const [cell, needAppend, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty] = this.placeCellInDom({
         key,
-        gridRow: 1,
         gridCol,
         hintContentDirty,
         cls: ["corner", "header", `${side}-fixture`, fi === fixtureDefs.length - 1 && "last-fixture", "header-b-edge"],
@@ -1723,7 +1795,7 @@ export default class StandardLayout extends StandardLayoutBase {
       cell.dataset.cellType = "header";
       cell.dataset.level = "0";
       cell.dataset.trackIndex = String(fi);
-      needAppend && nodeAppendList.push(cell);
+      this.addCellToLayout(0, cell);
       this.#cellsToMeasure.push({ cell, sizeKey: fi, region: side });
       if (!adjustArray[fi]) adjustArray[fi] = [];
       adjustArray[fi].push(cell);
@@ -1732,7 +1804,6 @@ export default class StandardLayout extends StandardLayoutBase {
 
   protected renderRowFacets(sliceData: PivotSliceResult, viewModel: ViewModel, ctx: { hintContentDirty: boolean | undefined }): CellRenderResult {
     const adjustCells: { cell: HTMLElement; level: number }[] = [];
-    const nodesToAppend: HTMLElement[] = [];
     const hintContentDirty = ctx.hintContentDirty;
     const numDataRowsVisible = sliceData.sliceNumRows;
     let merges = computeMerges(this.data!.numRowFacetLevels, numDataRowsVisible, sliceData.rowFacets!);
@@ -1930,9 +2001,8 @@ export default class StandardLayout extends StandardLayoutBase {
 
       const gridRowOffset = viewModel.fixtures.top.length + this.data!.numColFacetLevels;
       const gridColOffset = viewModel.fixtures.left.length;
-      const [cell, needAppend, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty] = this.placeCellInDom({
         key,
-        gridRow: gridRowOffset + merge.start + 1,
         gridCol: gridColOffset + merge.level + 1,
         hintContentDirty,
         cls: ["row-facet", isLeaf ? "facet-r-edge" : "non-leaf", merge.start === numDataRowsVisible - 1 && "row-last", merge.start === 0 && "row-first"],
@@ -1957,18 +2027,17 @@ export default class StandardLayout extends StandardLayoutBase {
       cell.dataset.row = String(absoluteStart);
       cell.dataset.level = String(merge.level);
       cell.dataset.leftStickyTrackIndex = String(this.#fixtures.left.length + merge.level);
-      needAppend && nodesToAppend.push(cell);
+      this.addCellToLayout(gridRowOffset + merge.start, cell, merge.spanPrimary);
       // NOTE: we don't add row facets for column width measurement as corner cells are sent with for measurement
       // itself. This is important as row cells might have span that would would divide the track to equal parts in case
       // secondary span is present. However since corner cells are never merged, they'd provide correct track
       // mesasurement.
       adjustCells.push({ cell, level: merge.level + gridColOffset });
     }
-    return { cellsToMeasure: [], adjustCells, nodesToAppend };
+    return { cellsToMeasure: [], adjustCells };
   }
 
   protected renderDataCells(sliceData: PivotSliceResult, viewModel: ViewModel, ctx: { hintContentDirty: boolean | undefined }): CellRenderResult & { contentCellRerenderCount: number } {
-    const nodesToAppend: HTMLElement[] = [];
     const hintContentDirty = ctx.hintContentDirty;
     const numDataColsVisible = sliceData.sliceNumCols;
     const numDataRowsVisible = sliceData.sliceNumRows;
@@ -1988,9 +2057,8 @@ export default class StandardLayout extends StandardLayoutBase {
         const absoluteRowIndex = this.data!.numColFacetLevels + viewModel.y0 + j;
         const key = `data-${absoluteColIndex}-${absoluteRowIndex}`;
         const value = colData[j];
-        const [cell, needAppend, contentDirty] = this.placeCellInDom({
+        const [cell, contentDirty] = this.placeCellInDom({
           key,
-          gridRow: gridRowOffset + j + 1,
           gridCol,
           hintContentDirty,
           cls: ["data", i === numDataColsVisible - 1 && "r-edge", j === numDataRowsVisible - 1 && "row-last", j === 0 && "row-first"],
@@ -2033,14 +2101,14 @@ export default class StandardLayout extends StandardLayoutBase {
           this.applyCellStyleFns(cell, dataStyleFns);
         }
 
-        needAppend && nodesToAppend.push(cell);
+        this.addCellToLayout(gridRowOffset + j, cell);
       }
     }
-    return { cellsToMeasure: [], adjustCells: [], nodesToAppend, contentCellRerenderCount };
+    return { cellsToMeasure: [], adjustCells: [], contentCellRerenderCount };
   }
 
   #raiseRenderCompleteEvent(viewModel: ViewModel, ctx: RenderCtx, additionalMetrics: {
-    nodeAppendList: HTMLElement[],
+    nodesAppended: number,
     cellsToRemove: HTMLElement[],
     contentCellRerenderCount: number,
   }): void {
@@ -2067,7 +2135,7 @@ export default class StandardLayout extends StandardLayoutBase {
       timeToRender: +(performance.now() - ctx.t1).toFixed(2),
       renderCount: this.#renderCount,
       nodesActive: this.cellManager.activeCount,
-      nodesAppendedInThisFrame: additionalMetrics.nodeAppendList.length,
+      nodesAppendedInThisFrame: additionalMetrics.nodesAppended,
       nodesDeletedInThisFrame: additionalMetrics.cellsToRemove.length,
       contentCellRerenderCount: additionalMetrics.contentCellRerenderCount,
       poolSize: this.cellManager.poolSize,

@@ -438,8 +438,8 @@ export interface CellToMeasure {
  * @param config - The grid config passed by user, merged with defaults.
  * @param con - The grid's container element, which holds every cell.
  * @param placeCellInDom - Provided by the grid. The fixture must call it for each of its cells on every render, and
- *   use the result: draw into `cell` when `contentDirty` is `true`, and add `cell` to the `nodesToAppend` that
- *   `getCellsToRender` returns when `needAppend` is `true`. See {@link PlaceCellFn}.
+ *   use the result: draw into `cell` when `contentDirty` is `true`, and return `cell` from `getCellsToRender` at the
+ *   index of the position it starts on. See {@link PlaceCellFn}.
  */
 export type PFixtureCls = new (config: GridConfig, con: HTMLElement, placeCellInDom: PlaceCellFn) => PFixture;
 /**

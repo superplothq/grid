@@ -25,8 +25,6 @@ export interface PlaceCellOpts {
   key: string;
   /** CSS classes to add to the cell. */
   cls: CellClassList;
-  /** The 1-based CSS grid row line the cell starts at. */
-  gridRow: number;
   /** The 1-based CSS grid column line the cell starts at. */
   gridCol: number;
   /** Set to `true` when the content has not changed since the last render. The returned `contentDirty` is then `true` only for a cell that is new in the DOM. */
@@ -48,16 +46,16 @@ export interface PlaceCellOpts {
 
 /**
  * Places one cell in the grid for the current render. The grid provides the implementation; consumer code calls it
- * and should not write its own, except in rare cases.
+ * and should not write its own, except in rare cases. It sets the cell's column and spans, but not its row: the grid
+ * puts the cell in its row (the first row, for a cell that spans rows).
  *
- * Returns `[cell, needAppend, contentDirty]`:
+ * Returns `[cell, contentDirty]`:
  * - `cell`: the element for `opts.key`. The same key gets the same element across renders while it stays in view.
- * - `needAppend`: `true` when the element is new to the DOM.
  * - `contentDirty`: `true` when the cell content must be drawn again.
  *
  * A cell whose key is not placed in a render is removed.
  */
-export type PlaceCellFn = (opts: PlaceCellOpts) => [HTMLElement, boolean, boolean];
+export type PlaceCellFn = (opts: PlaceCellOpts) => [HTMLElement, boolean];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Constructor<T = object> = abstract new (...args: any[]) => T;
@@ -68,9 +66,9 @@ interface HasCellManager {
 
 export function WithCellPlacement<TBase extends Constructor<HasCellManager>>(Base: TBase) {
   abstract class Mixed extends Base {
-    placeCellInDom(opts: PlaceCellOpts): [HTMLElement, boolean, boolean] {
-      const [cell, needAppend] = this.cellManager.acquire(opts.key);
-      const contentDirty = needAppend || !opts.hintContentDirty;
+    placeCellInDom(opts: PlaceCellOpts): [HTMLElement, boolean] {
+      const [cell, isNewlyAcquired] = this.cellManager.acquire(opts.key);
+      const contentDirty = isNewlyAcquired || !opts.hintContentDirty;
 
       const cellCls = ["cell", ...opts.cls].filter(Boolean).join(" ");
       if (cell.className !== cellCls) {
@@ -83,11 +81,9 @@ export function WithCellPlacement<TBase extends Constructor<HasCellManager>>(Bas
       if (cell.style.gridColumn !== gridCol) {
         cell.style.gridColumn = gridCol;
       }
-      const gridRow = opts.extraStyles.rowspan
-        ? `${opts.gridRow} / span ${opts.extraStyles.rowspan}`
-        : `${opts.gridRow}`;
-      if (cell.style.gridRow !== gridRow) {
-        cell.style.gridRow = gridRow;
+      const gridRowEnd = opts.extraStyles.rowspan ? `span ${opts.extraStyles.rowspan}` : "";
+      if (cell.style.gridRowEnd !== gridRowEnd) {
+        cell.style.gridRowEnd = gridRowEnd;
       }
 
       if (opts.extraStyles.top !== undefined) {
@@ -115,7 +111,7 @@ export function WithCellPlacement<TBase extends Constructor<HasCellManager>>(Bas
         cell.style.maxWidth = `${opts.extraStyles.maxWidth}px`;
       }
 
-      return [cell, needAppend, contentDirty];
+      return [cell, contentDirty];
     }
   }
   return Mixed;
