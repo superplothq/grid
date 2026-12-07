@@ -50,17 +50,32 @@ export interface PlaceCellOpts {
 }
 
 /**
+ * Adds a DOM listener on the cell for any event type. The grid removes the listener when the cell content is drawn
+ * again or the cell is reused, so call it each time the content is drawn. Key, focus and clipboard listeners run only
+ * for events on the cell itself, not on an element inside it. Call `preventDefault()` in a keydown listener to stop
+ * the grid's own handling of the key, such as moving focus.
+ */
+// eslint-disable-next-line no-undef
+export type CellListenerFn = <K extends keyof HTMLElementEventMap>(type: K, handler: (e: HTMLElementEventMap[K]) => void) => void;
+
+/**
  * Places one cell in the grid for the current render. The grid provides the implementation; consumer code calls it
  * and should not write its own, except in rare cases. It sets the cell's column and spans, but not its row: the grid
  * puts the cell in its row (the first row, for a cell that spans rows).
  *
- * Returns `[cell, contentDirty]`:
+ * Returns `[cell, contentDirty, on]`:
  * - `cell`: the element for `opts.key`. The same key gets the same element across renders while it stays in view.
  * - `contentDirty`: `true` when the cell content must be drawn again.
+ * - `on`: adds a DOM listener on the cell. See {@link CellListenerFn}. It has an effect only when
+ *   `contentDirty` is `true`, so call it where the content is drawn.
  *
  * A cell whose key is not placed in a render is removed.
  */
-export type PlaceCellFn = (opts: PlaceCellOpts) => [HTMLElement, boolean];
+export type PlaceCellFn = (opts: PlaceCellOpts) => [HTMLElement, boolean, CellListenerFn];
+
+export const NOOP_LISTENER: CellListenerFn = () => {};
+
+const FOCUSED_ELEMENT_EVENTS = new Set<string>(["keydown", "keyup", "focus", "blur", "focusin", "focusout", "copy", "cut", "paste"]);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Constructor<T = object> = abstract new (...args: any[]) => T;
@@ -71,10 +86,46 @@ interface HasCellManager {
 
 export function WithCellPlacement<TBase extends Constructor<HasCellManager>>(Base: TBase) {
   abstract class Mixed extends Base {
+    // Custom renderers and fixtures that need DOM events on a cell, such as key down, cannot add listeners to the cell's
+    // element themselves. The grid reuses cell elements, for the same cell on the next draw and for another cell after
+    // scrolling, and it cannot remove a listener it does not know about, so such a listener would run twice or for the
+    // wrong cell. They add listeners through the grid instead:
+    // 1. `listen` gives them a wrapper. When a custom renderer or fixture calls it, the wrapper adds the handler as a DOM
+    //    listener on the cell's element, with the abort signal of a controller kept here for that cell. Key, focus and
+    //    clipboard events fire on the focused element, so for those the handler runs only when the cell itself is the
+    //    target, not an element inside it.
+    // 2. The DOM calls the handler before the grid's own listeners on the grid container, so a key down handler that
+    //    calls `preventDefault()` stops the grid's handling of that key.
+    // 3. `removeListeners` sends the abort signal when the cell's content is drawn again or the cell goes back to the
+    //    pool. That removes all of its handlers at once, so the element is reused without them.
+    #listeners = new Map<HTMLElement, AbortController>();
+
     placeCellInDom(opts: PlaceCellOpts): [HTMLElement, boolean] {
       const [cell, isNewlyAcquired] = this.cellManager.acquire(opts.key, opts);
       const contentDirty = isNewlyAcquired || !opts.hintContentDirty;
+      if (contentDirty) this.removeListeners(cell);
       return [cell, contentDirty];
+    }
+
+    listen(cell: HTMLElement): CellListenerFn {
+      return (type, handler) => {
+        let controller = this.#listeners.get(cell);
+        if (!controller) {
+          controller = new AbortController();
+          this.#listeners.set(cell, controller);
+        }
+        const listener = FOCUSED_ELEMENT_EVENTS.has(type)
+          ? (e: Parameters<typeof handler>[0]) => { if (e.target === cell) handler(e); }
+          : handler;
+        cell.addEventListener(type, listener, { signal: controller.signal });
+      };
+    }
+
+    removeListeners(cell: HTMLElement): void {
+      const controller = this.#listeners.get(cell);
+      if (!controller) return;
+      controller.abort();
+      this.#listeners.delete(cell);
     }
   }
   return Mixed;

@@ -29,6 +29,7 @@ export const lightTheme: Theme = {
   errOverlayTextColor: "#dc2626",
   highlightBaseColor: "#3b82f6",
   hoverColorMixPercentage: 10,
+  focusRingColor: "#1d4ed8",
 };
 
 export const darkTheme: Theme = {
@@ -59,6 +60,7 @@ export const darkTheme: Theme = {
   errOverlayTextColor: "#f87171",
   highlightBaseColor: "#60a5fa",
   hoverColorMixPercentage: 14,
+  focusRingColor: "#93c5fd",
 };
 
 registerTheme("light", lightTheme);

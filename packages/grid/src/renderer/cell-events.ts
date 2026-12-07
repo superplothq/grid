@@ -1,6 +1,6 @@
 import { BaseViewModel } from "./layout-proto";
 import { FacetData } from "./types";
-import { resolveFacetSpan } from "./utils";
+import { readInt, resolveFacetSpan } from "./utils";
 
 export type FixtureSide = "top" | "left" | "bottom" | "right";
 
@@ -16,7 +16,7 @@ export type CellTarget =
   | { cellType: "header"; level: number; trackIndex: number }
   | { cellType: "fixture"; side: FixtureSide; index: number; row?: number; col?: number };
 
-export type CellEventPayload = CellTarget & { cell: HTMLElement; originalEvent: MouseEvent };
+export type CellEventPayload<E extends Event = MouseEvent> = CellTarget & { cell: HTMLElement; originalEvent: E };
 
 /** Stable, readable identity of a target: `value:3:1`, `row-facet:0:5`, `column-facet:1:7`, `header:0:2`, `fixture:left:0:12`. */
 export function cellTargetKey(target: CellTarget): string {
@@ -227,7 +227,7 @@ export const defaultHoverStyleRenderer: HoverStyleRenderer = (rects, ctx) => {
 };
 
 export interface CellPointerTrackerOpts {
-  resolve: (cell: HTMLElement) => CellTarget;
+  resolve: (cell:HTMLElement) => CellTarget;
   cellFromTarget: (target: EventTarget | null) => HTMLElement | null;
   elementAt: (x: number, y: number) => Element | null;
   // Whether hover / click should be resolved right now. The owner decides from listener presence and
@@ -312,5 +312,229 @@ export class CellPointerTracker {
     this.#current = next;
     if (prev) this.#opts.onOut({ ...prev.target, cell: prev.cell, originalEvent: e });
     if (next) this.#opts.onOver({ ...next.target, cell: next.cell, originalEvent: e });
+  }
+}
+
+/** A cell's position in ARIA numbering: 1-based, counting every row and column of the grid, rendered or not. */
+export interface GridPosition {
+  rowIndex: number;
+  colIndex: number;
+}
+
+export interface CellFocusTrackerOpts {
+  size: () => { rows: number; cols: number };
+  isRendered: (pos: GridPosition) => boolean;
+  scrollIntoView: (pos: GridPosition) => void;
+  pageSize: () => number;
+  onFocus: (cell: HTMLElement, e: FocusEvent) => void;
+}
+
+function positionOf(cell: Element): GridPosition {
+  return { rowIndex: readInt(cell.parentElement!, "aria-rowindex", 0), colIndex: readInt(cell, "aria-colindex", 0) };
+}
+
+/** Keyboard navigation and the grid's single tab stop. */
+export class CellFocusTracker {
+  static readonly #FOCUSABLE_CELL = ".cell[aria-colindex]";
+  #opts: CellFocusTrackerOpts;
+  #con!: HTMLElement;
+  #saved: { pos: GridPosition; raiseEvent: boolean } | undefined;
+  #hasTabStop = false;
+  #raiseEvent = true;
+
+  constructor(opts: CellFocusTrackerOpts) {
+    this.#opts = opts;
+  }
+
+  attach(container: HTMLElement): void {
+    this.#con = container;
+    container.setAttribute("tabindex", "-1");
+    container.addEventListener("focusin", (e) => this.handleFocusIn(e));
+    container.addEventListener("keydown", (e) => this.handleKeyDown(e));
+  }
+
+  handleFocusIn(e: FocusEvent): void {
+    const target = e.target as HTMLElement;
+    if (target === this.#con) {
+      if (!this.#saved) this.#tabStop()?.focus({ preventScroll: true });
+      return;
+    }
+    const cell = target.closest<HTMLElement>(CellFocusTracker.#FOCUSABLE_CELL);
+    if (!cell || !this.#con.contains(cell)) return;
+    this.#setTabStop(cell);
+    if (this.#raiseEvent) this.#opts.onFocus(cell, e);
+  }
+
+  handleKeyDown(e: KeyboardEvent): void {
+    const target = e.target as HTMLElement;
+    let cell: HTMLElement | null = null;
+    let from: GridPosition;
+    let rowSpan = 1;
+    let colSpan = 1;
+    if (target === this.#con) {
+      if (!this.#saved) return;
+      from = this.#saved.pos;
+    } else if (target.matches(CellFocusTracker.#FOCUSABLE_CELL)) {
+      cell = target;
+      if (e.defaultPrevented) return;
+      from = positionOf(cell);
+      rowSpan = readInt(cell, "aria-rowspan", 1);
+      colSpan = readInt(cell, "aria-colspan", 1);
+    } else {
+      return;
+    }
+    if (e.altKey) return;
+
+    const { rows, cols } = this.#opts.size();
+    const { rowIndex: r, colIndex: c } = from;
+    const toGridEdge = e.ctrlKey || e.metaKey;
+    let to: GridPosition;
+    let step: [number, number];
+    switch (e.key) {
+    case "ArrowUp": to = { rowIndex: r - 1, colIndex: c }; step = [-1, 0]; break;
+    case "ArrowDown": to = { rowIndex: r + rowSpan, colIndex: c }; step = [1, 0]; break;
+    case "ArrowLeft": to = { rowIndex: r, colIndex: c - 1 }; step = [0, -1]; break;
+    case "ArrowRight": to = { rowIndex: r, colIndex: c + colSpan }; step = [0, 1]; break;
+    case "Home": to = { rowIndex: toGridEdge ? 1 : r, colIndex: 1 }; step = [0, 1]; break;
+    case "End": to = { rowIndex: toGridEdge ? rows : r, colIndex: cols }; step = [0, -1]; break;
+    case "PageUp": to = { rowIndex: Math.max(1, r - this.#opts.pageSize()), colIndex: c }; step = [-1, 0]; break;
+    case "PageDown": to = { rowIndex: Math.min(rows, r + this.#opts.pageSize()), colIndex: c }; step = [1, 0]; break;
+    default: return;
+    }
+    e.preventDefault();
+    this.#moveTo(to, step, cell);
+  }
+
+  /**
+   * Called for every cell the grid releases to the pool, before its attributes are cleared and it is removed. Acts
+   * only on the tab stop cell, whose position is kept while the grid container takes the tab stop, and on a cell that
+   * holds focus, which moves focus to the grid container.
+   */
+  removeFocusFromCell(cell: HTMLElement): void {
+    if (cell.getAttribute("tabindex") === "0") {
+      this.#saved = { pos: positionOf(cell), raiseEvent: false };
+      this.#con.setAttribute("tabindex", "0");
+    }
+    const active = this.#activeElement();
+    if (active && cell.contains(active)) this.#con.focus({ preventScroll: true });
+  }
+
+  /**
+   * When the focused cell goes back to the pool, or a key moves focus to a cell that is not drawn yet, focus moves to
+   * the grid container and the cell's position is kept. Only a render brings a cell into the DOM, so after each render
+   * this checks whether the kept position is drawn; if it is, the cell becomes the tab stop and gets focus back if the
+   * grid had it. While no position is kept, it does nothing, except on the first render, where the first cell becomes
+   * the tab stop.
+   */
+  afterRender(): void {
+    if (!this.#saved) {
+      if (!this.#hasTabStop) {
+        const first = this.#topLeftCell();
+        if (first) this.#setTabStop(first);
+      }
+      return;
+    }
+    const { rows, cols } = this.#opts.size();
+    const pos = { rowIndex: Math.min(this.#saved.pos.rowIndex, rows), colIndex: Math.min(this.#saved.pos.colIndex, cols) };
+    if (!this.#opts.isRendered(pos)) return;
+    const cell = this.#findCell(pos);
+    if (!cell) return;
+    const active = this.#activeElement();
+    const hasFocus = active !== null && this.#con.contains(active);
+    const raiseEvent = this.#saved.raiseEvent;
+    this.#setTabStop(cell);
+    if (!hasFocus) return;
+    this.#raiseEvent = raiseEvent;
+    cell.focus({ preventScroll: true });
+    this.#raiseEvent = true;
+  }
+
+  #moveTo(to: GridPosition, step: [number, number], from: HTMLElement | null): void {
+    const { rows, cols } = this.#opts.size();
+    let pos = to;
+    while (pos.rowIndex >= 1 && pos.rowIndex <= rows && pos.colIndex >= 1 && pos.colIndex <= cols) {
+      if (!this.#opts.isRendered(pos)) {
+        from?.setAttribute("tabindex", "-1");
+        this.#saved = { pos, raiseEvent: true };
+        this.#con.setAttribute("tabindex", "0");
+        this.#opts.scrollIntoView(pos);
+        return;
+      }
+      const cell = this.#findCell(pos);
+      if (cell) {
+        cell.focus({ preventScroll: true });
+        this.#opts.scrollIntoView(pos);
+        return;
+      }
+      pos = { rowIndex: pos.rowIndex + step[0], colIndex: pos.colIndex + step[1] };
+    }
+  }
+
+  #setTabStop(cell: HTMLElement): void {
+    const prev = this.#tabStop();
+    if (prev !== cell) {
+      prev?.setAttribute("tabindex", "-1");
+      cell.setAttribute("tabindex", "0");
+    }
+    this.#saved = undefined;
+    this.#con.setAttribute("tabindex", "-1");
+    this.#hasTabStop = true;
+  }
+
+  #tabStop(): HTMLElement | null {
+    return this.#con.querySelector<HTMLElement>(":scope > .grid-row > .cell[tabindex=\"0\"]");
+  }
+
+  #row(rowIndex: number): HTMLElement | null {
+    return this.#con.querySelector<HTMLElement>(`:scope > .grid-row[aria-rowindex="${rowIndex}"]`);
+  }
+
+  #findCell(pos: GridPosition): HTMLElement | null {
+    const row = this.#row(pos.rowIndex);
+    if (row) {
+      const exact = row.querySelector<HTMLElement>(`:scope > .cell[aria-colindex="${pos.colIndex}"]`);
+      if (exact) return this.#visible(exact);
+      const covering = this.#coveringInRow(row, pos.colIndex);
+      if (covering) return this.#visible(covering);
+    }
+    for (let r = pos.rowIndex - 1; r >= 1; r--) {
+      const above = this.#row(r);
+      if (!above) return null;
+      const covering = this.#coveringInRow(above, pos.colIndex);
+      if (covering) return r + readInt(covering, "aria-rowspan", 1) > pos.rowIndex ? this.#visible(covering) : null;
+    }
+    return null;
+  }
+
+  #coveringInRow(row: HTMLElement, colIndex: number): HTMLElement | null {
+    for (let i = 0; i < row.children.length; i++) {
+      const child = row.children[i] as HTMLElement;
+      if (!child.hasAttribute("aria-colindex")) continue;
+      const start = readInt(child, "aria-colindex", 0);
+      if (start <= colIndex && colIndex < start + readInt(child, "aria-colspan", 1)) return child;
+    }
+    return null;
+  }
+
+  #visible(cell: HTMLElement): HTMLElement | null {
+    return cell.style.display === "none" ? null : cell;
+  }
+
+  #topLeftCell(): HTMLElement | null {
+    let first: HTMLElement | null = null;
+    let firstPos: GridPosition | null = null;
+    this.#con.querySelectorAll<HTMLElement>(`:scope > .grid-row > ${CellFocusTracker.#FOCUSABLE_CELL}`).forEach((cell) => {
+      if (cell.style.display === "none") return;
+      const pos = positionOf(cell);
+      if (!firstPos || pos.rowIndex < firstPos.rowIndex || (pos.rowIndex === firstPos.rowIndex && pos.colIndex < firstPos.colIndex)) {
+        first = cell;
+        firstPos = pos;
+      }
+    });
+    return first;
+  }
+
+  #activeElement(): Element | null {
+    return (this.#con.getRootNode() as Document | ShadowRoot).activeElement;
   }
 }

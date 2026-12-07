@@ -6,13 +6,13 @@
 // - When a renderer returns content (string, HTMLElement, HTMLElement[], FacetCellContent),
 //   the layout is responsible for placing that content into the DOM via getCommonCellForContainer.
 
-import { ariaCellDecorator, ariaRowDecorator, cellPlacementDecorator, RowContainerConfig, rowPlacementDecorator, RowTreeInfo, setAttr } from "./cell-decorators";
+import { ariaCellDecorator, ariaRowDecorator, cellPlacementDecorator, RowContainerConfig, rowPlacementDecorator, RowTreeInfo } from "./cell-decorators";
 import CellManager from "./cell-manager";
 import { PHorizontalFixture, PVerticalFixture } from "./fixture-proto";
 import { GridConfig } from "./grid-config";
 import { GridDataViewModel } from "./grid-data-viewmodel";
 import PLayout, { BaseViewModel, RenderCtx } from "./layout-proto";
-import { addOrReplaceChildren, CellLayoutManager, WithEvents, PlaceCellFn, PlaceCellOpts } from "./mixins";
+import { addOrReplaceChildren, CellLayoutManager, WithEvents, PlaceCellFn, PlaceCellOpts, NOOP_LISTENER } from "./mixins";
 import { applyThemeTokens } from "./themes";
 import {
   CellToMeasure,
@@ -30,8 +30,8 @@ import {
   BaseSliceResult,
 } from "./types";
 import { evaluateRulesForDataCell, evaluateRulesForFacetCell } from "./match-all";
-import { computeMerges, MergeState } from "./utils";
-import { CellPointerTracker, resolveCellTarget, CellEventPayload, HoverRect } from "./cell-events";
+import { computeMerges, MergeState, setAttr } from "./utils";
+import { CellPointerTracker, resolveCellTarget, CellEventPayload, HoverRect, CellFocusTracker, GridPosition } from "./cell-events";
 
 // `no-data` carries no row range: the grid returns before the layout runs, so no viewport has been
 // calculated. `out-of-range` reports the visible rows that fall outside the loaded block.
@@ -46,7 +46,16 @@ export type ViewDataEmptyPayload =
   | { reason: "no-data" }
   | { reason: "out-of-range"; startRow: number; endRow: number };
 
-export const CELL_EVENT_NAMES = ["cellMouseOver", "cellMouseOut", "cellClick"] as const;
+/**
+ * Where a scroll puts the target row or column in the visible data area, which excludes the sticky headers and
+ * fixtures:
+ * - `start`: at the top or left edge.
+ * - `end`: at the bottom or right edge.
+ * - `nearest`: no scroll when it is fully visible; otherwise at the closer edge.
+ */
+export type ScrollAlign = "start" | "end" | "nearest";
+
+export const CELL_EVENT_NAMES =["cellMouseOver", "cellMouseOut", "cellClick", "cellFocus"] as const;
 export type CellEventName = typeof CELL_EVENT_NAMES[number];
 
 // Quiet period after scroll, render or resize activity before the cell under the pointer is re-resolved.
@@ -60,6 +69,8 @@ export type LayoutEvents = {
   cellMouseOut: CellEventPayload;
   /** A cell was clicked. Raised only while the event has a listener. */
   cellClick: CellEventPayload;
+  /** A cell received focus, by a click, a key press or Tab. Raised only while the event has a listener. Do not move focus or change the page from the handler. */
+  cellFocus: CellEventPayload<FocusEvent>;
   /** A draw finished. The payload is the drawn range, in the viewmodel's data indexes; start inclusive, end exclusive. */
   renderComplete: {
     x0: number;
@@ -127,6 +138,14 @@ export interface ViewModel extends BaseViewModel {
   fixtures: LayoutFixtures;
   logicalStartRow: number;
   logicalEndRow: number;
+  startRowFloat: number;
+  startColFloat: number;
+  visibleDataHeight: number;
+  scrollableHeight: number;
+  scrollableRows: number;
+  visibleDataWidth: number;
+  scrollableWidth: number;
+  maxScrollCol: number;
 }
 
 export interface CellRenderResult {
@@ -220,12 +239,19 @@ export default class StandardLayout extends StandardLayoutBase {
   #hoverRects: HoverRect[] | null = null;
   // Cell events start paused; the consumer resumes the ones it has listeners for so pointer resolution
   // only runs when something will observe it.
-  #cellEventsResumed: Record<CellEventName, boolean> = { cellMouseOver: false, cellMouseOut: false, cellClick: false };
+  #cellEventsResumed: Record<CellEventName, boolean> = { cellMouseOver: false, cellMouseOut: false, cellClick: false, cellFocus: false };
+  #focus: CellFocusTracker;
+  #focusRingEl: HTMLElement | null = null;
+  #viewModel: ViewModel | undefined;
 
   constructor(config: GridConfig, mountPoint: HTMLElement, opts: LayoutOpts) {
     super(config, mountPoint);
     const cellManager = new CellManager<PlaceCellOpts>([cellPlacementDecorator, ariaCellDecorator]);
-    if (opts.onCellRelease) cellManager.onRelease = opts.onCellRelease;
+    cellManager.onRelease = (key, cell) => {
+      this.#focus.removeFocusFromCell(cell);
+      this.cellLayoutManager.removeListeners(cell);
+      opts.onCellRelease?.(key, cell);
+    };
     this.cellLayoutManager = new CellLayoutManager(cellManager);
 
     this.gridId = String(StandardLayout.#nextGridId++);
@@ -234,6 +260,7 @@ export default class StandardLayout extends StandardLayoutBase {
     this.#applyTheme();
     this.#fixtures = this.#validateFixtures();
     this.#pointer = this.#createPointerTracker();
+    this.#focus = this.#createFocusTracker();
   }
 
   viewModelProposal(proposal: ViewModelProposal): void {
@@ -268,6 +295,52 @@ export default class StandardLayout extends StandardLayoutBase {
     });
     tracker.attach(con);
     return tracker;
+  }
+
+  #createFocusTracker(): CellFocusTracker {
+    const tracker = new CellFocusTracker({
+      size: () => this.#ariaSize(),
+      isRendered: (pos) => this.#isRendered(pos),
+      scrollIntoView: (pos) => this.#scrollIntoView(pos),
+      pageSize: () => Math.max(1, Math.floor(this.#viewModel!.visibleDataHeight / this.rowHeightByType.data)),
+      onFocus: (cell, e) => {
+        if (!this.#cellEventsResumed.cellFocus) return;
+        this.emit("cellFocus", { ...resolveCellTarget(cell, this.data!), cell, originalEvent: e });
+      },
+    });
+    tracker.attach(this.#con);
+    return tracker;
+  }
+
+  #ariaSize(): { rows: number; cols: number } {
+    const data = this.data!;
+    const { top, bottom, left, right } = this.#fixtures;
+    return {
+      rows: data.numColFacetLevels + top.length + data.totalRows + bottom.length,
+      cols: left.length + data.numRowFacetLevels + data.numCols + right.length,
+    };
+  }
+
+  #isRendered(pos: GridPosition): boolean {
+    const data = this.data!;
+    const viewport = data.viewport;
+    const headerRows = data.numColFacetLevels + this.#fixtures.top.length;
+    const dataRow = pos.rowIndex - headerRows - 1 - data.offsetTop;
+    const rowRendered = pos.rowIndex <= headerRows || pos.rowIndex > headerRows + data.totalRows
+      || (dataRow >= viewport.y0 && dataRow < viewport.y1);
+    const leftCols = this.#fixtures.left.length + data.numRowFacetLevels;
+    const dataCol = pos.colIndex - leftCols - 1;
+    const colRendered = pos.colIndex <= leftCols || pos.colIndex > leftCols + data.numCols
+      || (dataCol >= viewport.x0 && dataCol < viewport.x1);
+    return rowRendered && colRendered;
+  }
+
+  #scrollIntoView(pos: GridPosition): void {
+    const data = this.data!;
+    const row = pos.rowIndex - data.numColFacetLevels - this.#fixtures.top.length - 1;
+    if (row >= 0 && row < data.totalRows) this.scrollToRow(row, "nearest");
+    const col = pos.colIndex - this.#fixtures.left.length - data.numRowFacetLevels - 1;
+    if (!this.#isStaticStrategy && col >= 0 && col < data.numCols) this.scrollToCol(col, "nearest");
   }
 
   // Scroll and render restart the settle timer, and hover resolution is inactive while it is pending, so
@@ -391,6 +464,13 @@ export default class StandardLayout extends StandardLayoutBase {
     con.setAttribute("aria-readonly", "true");
     if (this.config.ariaLabel !== undefined) con.setAttribute("aria-label", this.config.ariaLabel);
     if (this.config.ariaLabelledBy !== undefined) con.setAttribute("aria-labelledby", this.config.ariaLabelledBy);
+    if (this.config.showFocusRing) {
+      con.classList.add("focus-ring");
+      this.#focusRingEl = document.createElement("div");
+      this.#focusRingEl.className = "focus-ring-overlay";
+      this.#focusRingEl.setAttribute("aria-hidden", "true");
+      con.appendChild(this.#focusRingEl);
+    }
     el.appendChild(con);
 
     // Cells live in the mount point's light DOM (slotted into the shadow root), so the hover rules must be
@@ -415,8 +495,7 @@ export default class StandardLayout extends StandardLayoutBase {
       if (side === "left") colIndex = index + 1;
       else if (side === "right") colIndex = numLeftVFixedTrack + data.numCols + index + 1;
       else colIndex = opts.gridCol <= numLeftVFixedTrack ? opts.gridCol : opts.gridCol + data.viewport.x0;
-      const placed = this.cellLayoutManager.placeCellInDom({ ...opts, colIndex });
-      const cell = placed[0];
+      const [cell, contentDirty] = this.cellLayoutManager.placeCellInDom({ ...opts, colIndex });
       cell.dataset.cellType = "fixture";
       cell.dataset.fixtureSide = side;
       cell.dataset.fixtureIndex = String(index);
@@ -424,7 +503,7 @@ export default class StandardLayout extends StandardLayoutBase {
         const dataColStart = this.#fixtures.left.length + data.numRowFacetLevels + 1;
         cell.dataset.col = String(opts.gridCol - dataColStart + data.viewport.x0);
       }
-      return placed;
+      return [cell, contentDirty, contentDirty ? this.cellLayoutManager.listen(cell) : NOOP_LISTENER];
     };
   }
 
@@ -496,7 +575,16 @@ export default class StandardLayout extends StandardLayoutBase {
     headerSample.className = "cell col-header header";
     headerSample.style.visibility = "hidden";
     const headerContainer = this.createFacetContainer(headerSample);
-    const headerContent = colFacetDefs[0].headerRenderer("Mgy$123,456", { viewModel: this.data!, level: 0, key: "__measure", cell: headerSample, container: headerContainer, render: (vm: GridDataViewModel) => this.renderWithDataViewModel(vm) });
+    const headerContent = colFacetDefs[0].headerRenderer(
+      "Mgy$123,456", {
+        viewModel: this.data!,
+        level: 0,
+        key: "__measure",
+        cell: headerSample,
+        container: headerContainer,
+        render: (vm: GridDataViewModel) => this.renderWithDataViewModel(vm),
+        on: NOOP_LISTENER
+      });
     this.populateFacetContainer(headerSample, headerContainer, headerContent);
     this.#con.appendChild(headerSample);
     this.onBeforeMeasure?.();
@@ -510,7 +598,16 @@ export default class StandardLayout extends StandardLayoutBase {
       rowHeaderSample.className = "cell corner header";
       rowHeaderSample.style.visibility = "hidden";
       const rowHeaderContainer = this.createFacetContainer(rowHeaderSample);
-      const rowHeaderContent = rowFacetDefs[0].headerRenderer(rowFacetDefs[0].text, { viewModel: this.data!, level: 0, key: "__row_header_measure", cell: rowHeaderSample, container: rowHeaderContainer, render: (vm: GridDataViewModel) => this.renderWithDataViewModel(vm) });
+      const rowHeaderContent = rowFacetDefs[0].headerRenderer(
+        rowFacetDefs[0].text, {
+          viewModel: this.data!,
+          level: 0,
+          key: "__row_header_measure",
+          cell: rowHeaderSample,
+          container: rowHeaderContainer,
+          render: (vm: GridDataViewModel) => this.renderWithDataViewModel(vm),
+          on: NOOP_LISTENER
+        });
       this.populateFacetContainer(rowHeaderSample, rowHeaderContainer, rowHeaderContent);
       this.#con.appendChild(rowHeaderSample);
       this.onBeforeMeasure?.();
@@ -542,7 +639,10 @@ export default class StandardLayout extends StandardLayoutBase {
           const formatted = colDef.valueFormatter(sampleValue, dataCtx);
           if (formatted !== undefined) displayValue = formatted;
         }
-        const content = colDef.renderer(displayValue, dataCtx, { container: cell, key: `test-measurement-${col}` });
+        const content = colDef.renderer(
+          displayValue,
+          dataCtx,
+          { container: cell, key: `test-measurement-${col}`, on: NOOP_LISTENER });
         if (content !== undefined) addOrReplaceChildren(cell, content);
       }
       measureCells.push(cell);
@@ -645,6 +745,7 @@ export default class StandardLayout extends StandardLayoutBase {
       render: (vm: GridDataViewModel) => this.renderWithDataViewModel(vm),
       cell,
       container,
+      on: this.cellLayoutManager.listen(cell),
     };
     const result = renderer(merge.value, dataCtx, rendererCtx);
     this.populateFacetContainer(cell, container, result);
@@ -874,6 +975,9 @@ export default class StandardLayout extends StandardLayoutBase {
       fixedBottomHTrackPositions,
       logicalStartRow,
       logicalEndRow,
+      visibleDataHeight,
+      scrollableHeight,
+      scrollableRows,
     };
   }
 
@@ -905,6 +1009,9 @@ export default class StandardLayout extends StandardLayoutBase {
       offsetX: 0,
       fixedVTrackLeftPositions,
       fixedVTrackRightPositions,
+      visibleDataWidth: viewWidth - rowFacetsWidth - this.#getLeftFixtureWidth() - this.#getRightFixtureWidth(),
+      scrollableWidth: 1,
+      maxScrollCol: 0,
     };
   }
 
@@ -992,6 +1099,9 @@ export default class StandardLayout extends StandardLayoutBase {
       offsetX,
       fixedVTrackLeftPositions,
       fixedVTrackRightPositions,
+      visibleDataWidth,
+      scrollableWidth,
+      maxScrollCol,
     };
   }
 
@@ -1015,7 +1125,7 @@ export default class StandardLayout extends StandardLayoutBase {
       });
     }
 
-    return {
+    this.#viewModel = {
       x0: vsHorizontal.startCol,
       y0: vsVertical.startRow,
       x1: vsHorizontal.endCol,
@@ -1035,49 +1145,54 @@ export default class StandardLayout extends StandardLayoutBase {
       fixtures: this.#fixtures,
       logicalStartRow: vsVertical.logicalStartRow,
       logicalEndRow: vsVertical.logicalEndRow,
+      startRowFloat: vsVertical.startRowFloat,
+      startColFloat: vsHorizontal.startColFloat,
+      visibleDataHeight: vsVertical.visibleDataHeight,
+      scrollableHeight: vsVertical.scrollableHeight,
+      scrollableRows: vsVertical.scrollableRows,
+      visibleDataWidth: vsHorizontal.visibleDataWidth,
+      scrollableWidth: vsHorizontal.scrollableWidth,
+      maxScrollCol: vsHorizontal.maxScrollCol,
     };
+    return this.#viewModel;
   }
 
-  scrollToRow(targetRow: number): void {
-    const viewHeight = this.mountPoint.clientHeight;
-    const fixtureHeightTop = this.#fixtureMeasurements.topTotal;
-    const fixtureHeightBottom = this.#fixtureMeasurements.bottomTotal;
-    const colFacetsHeight = this.data!.numColFacetLevels * this.rowHeightByType.facet;
-    const dataHeight = this.data!.totalRows * this.rowHeightByType.data;
-    const totalHeight = colFacetsHeight + dataHeight + fixtureHeightTop + fixtureHeightBottom;
-    const scrollableHeight = Math.max(1, totalHeight - viewHeight);
-    const visibleDataHeight = viewHeight - colFacetsHeight - fixtureHeightTop - fixtureHeightBottom;
-    const scrollableRows = Math.max(0, this.data!.totalRows - Math.floor(visibleDataHeight / this.rowHeightByType.data));
+  #drawnViewModel(): ViewModel {
+    if (!this.#viewModel) {
+      throw new Error("Cannot scroll before the grid is drawn. Call draw() once data is set and loaded, then scroll.");
+    }
+    return this.#viewModel;
+  }
 
-    const clampedRow = Math.max(0, Math.min(scrollableRows, targetRow));
+  scrollToRow(targetRow: number, align: ScrollAlign = "start"): void {
+    const { scrollableHeight, scrollableRows, visibleDataHeight, startRowFloat } = this.#drawnViewModel();
+    const visibleRows = visibleDataHeight / this.rowHeightByType.data;
+
+    let startRow = targetRow;
+    if (align !== "start") {
+      const endAlignedStart = targetRow + 1 - visibleRows;
+      if (align === "end") {
+        startRow = endAlignedStart;
+      } else {
+        if (targetRow >= startRowFloat && targetRow + 1 <= startRowFloat + visibleRows) return;
+        startRow = targetRow < startRowFloat ? targetRow : endAlignedStart;
+      }
+    }
+
+    const clampedRow = Math.max(0, Math.min(scrollableRows, startRow));
     const scrollPercent = scrollableRows > 0 ? clampedRow / scrollableRows : 0;
     this.mountPoint.scrollTop = scrollPercent * scrollableHeight;
   }
 
-  scrollToCol(targetCol: number, onDone?: () => void): void {
+  scrollToCol(targetCol: number, align: ScrollAlign = "start", onDone?: () => void): void {
     const MAX_ATTEMPTS = 5;
     const clampedCol = Math.max(0, Math.min(this.data!.numCols - 1, targetCol));
 
     const attempt = (remaining: number) => {
-      const viewWidth = this.mountPoint.clientWidth;
-      const leftFixtureWidth = this.#getLeftFixtureWidth();
-      const rowFacetsWidth = this.#getRowFacetsWidth();
-      const rightFixtureWidth = this.#getRightFixtureWidth();
-      const totalWidth = this.#getLeftRegionWidth() + this.#getCenterTotalWidth() + rightFixtureWidth;
-      const scrollableWidth = Math.max(1, totalWidth - viewWidth);
-      const visibleDataWidth = viewWidth - rowFacetsWidth - leftFixtureWidth - rightFixtureWidth;
-
-      let maxScrollWidth = 0;
-      let maxScrollCol = this.data!.numCols;
-      let lastColWidth = -1;
-      while (maxScrollWidth < visibleDataWidth && maxScrollCol > 0) {
-        maxScrollCol--;
-        lastColWidth = this.getColumnWidth("center", maxScrollCol);
-        maxScrollWidth += lastColWidth;
-      }
-      maxScrollCol = Math.min(this.data!.numCols - 1, maxScrollCol + (maxScrollWidth - visibleDataWidth) / lastColWidth);
-
-      const clampedToMax = Math.min(clampedCol, maxScrollCol);
+      const { maxScrollCol, scrollableWidth } = this.#drawnViewModel();
+      const startCol = this.#colStartFor(clampedCol, align);
+      if (startCol === null) { onDone?.(); return; }
+      const clampedToMax = Math.max(0, Math.min(startCol, maxScrollCol));
       const scrollPercentX = maxScrollCol > 0 ? clampedToMax / maxScrollCol : 0;
       this.mountPoint.scrollLeft = scrollPercentX * scrollableWidth;
 
@@ -1094,6 +1209,25 @@ export default class StandardLayout extends StandardLayoutBase {
     };
 
     attempt(MAX_ATTEMPTS);
+  }
+
+  #colStartFor(col: number, align: ScrollAlign): number | null {
+    if (align === "start") return col;
+    const { startColFloat, visibleDataWidth } = this.#viewModel!;
+    let start = col;
+    let width = this.getColumnWidth("center", col);
+    while (width < visibleDataWidth && start > 0) {
+      start--;
+      width += this.getColumnWidth("center", start);
+    }
+    const endAlignedStart = width > visibleDataWidth ? start + (width - visibleDataWidth) / this.getColumnWidth("center", start) : start;
+    if (align === "end") return endAlignedStart;
+
+    if (col < startColFloat) return col;
+    const firstCol = Math.floor(startColFloat);
+    let rightEdge = (1 - (startColFloat - firstCol)) * this.getColumnWidth("center", firstCol);
+    for (let i = firstCol + 1; i <= col; i++) rightEdge += this.getColumnWidth("center", i);
+    return rightEdge > visibleDataWidth ? endAlignedStart : null;
   }
 
   getGridTemplate(
@@ -1367,7 +1501,14 @@ export default class StandardLayout extends StandardLayoutBase {
         });
         if (contentDirty) {
           const headerContainer = this.createFacetContainer(cell);
-          const ctx: HeaderCellContext = { viewModel: this.data!, level: hRow, key, cell, container: headerContainer, render: (vm: GridDataViewModel) => this.renderWithDataViewModel(vm) };
+          const ctx: HeaderCellContext = {
+            viewModel: this.data!,
+            level: hRow,
+            key,
+            cell,
+            container: headerContainer,
+            render: (vm: GridDataViewModel) => this.renderWithDataViewModel(vm),
+            on: this.cellLayoutManager.listen(cell) };
           let headerContent: FacetCellContent | string | HTMLElement | HTMLElement[] | void | null = null;
           if (headerDef) headerContent = headerDef.headerRenderer(headerDef.text, ctx);
           this.populateFacetContainer(cell, headerContainer, headerContent);
@@ -1551,7 +1692,15 @@ export default class StandardLayout extends StandardLayoutBase {
             });
             if (contentDirty) {
               const headerContainer = this.createFacetContainer(cell);
-              const headerCtx: HeaderCellContext = { viewModel: this.data!, level: rfLevel, key: headerKey, cell, container: headerContainer, render: (vm: GridDataViewModel) => this.renderWithDataViewModel(vm) };
+              const headerCtx: HeaderCellContext = {
+                viewModel: this.data!,
+                level: rfLevel,
+                key: headerKey,
+                cell,
+                container: headerContainer,
+                render: (vm: GridDataViewModel) => this.renderWithDataViewModel(vm),
+                on: this.cellLayoutManager.listen(cell)
+              };
               const headerContent = hFixture.headerCell(headerCtx);
               if (headerContent === null) {
                 // TODO does it makes sense to release / delete the cell?
@@ -1673,6 +1822,16 @@ export default class StandardLayout extends StandardLayoutBase {
     this.#postRenderAdjustRightCellsPerLevel.length = 0;
     this.#writeHoverStyle();
     this.#pointerActivity();
+    this.#sizeFocusRing();
+    this.#focus.afterRender();
+  }
+
+  #sizeFocusRing(): void {
+    if (!this.#focusRingEl) return;
+    const width = `${this.mountPoint.clientWidth}px`;
+    const height = `${this.mountPoint.clientHeight}px`;
+    if (this.#focusRingEl.style.width !== width) this.#focusRingEl.style.width = width;
+    if (this.#focusRingEl.style.height !== height) this.#focusRingEl.style.height = height;
   }
 
   #addCellRenderResult(result: CellRenderResult): void {
@@ -1683,13 +1842,10 @@ export default class StandardLayout extends StandardLayoutBase {
   }
 
   #applyGridAria(sliceData: BaseSliceResult): void {
-    const data = this.data!;
-    const { top, bottom, left, right } = this.#fixtures;
-    const rowCount = data.numColFacetLevels + top.length + data.totalRows + bottom.length;
-    const colCount = left.length + data.numRowFacetLevels + data.numCols + right.length;
+    const { rows, cols } = this.#ariaSize();
     setAttr(this.#con, "role", this.getGridRole(sliceData));
-    setAttr(this.#con, "aria-rowcount", String(rowCount));
-    setAttr(this.#con, "aria-colcount", String(colCount));
+    setAttr(this.#con, "aria-rowcount", String(rows));
+    setAttr(this.#con, "aria-colcount", String(cols));
   }
 
   protected getGridRole(_sliceData: BaseSliceResult): "grid" | "treegrid" {
@@ -1705,6 +1861,12 @@ export default class StandardLayout extends StandardLayoutBase {
     const numColFacetLevels = data.numColFacetLevels;
     const numDataRows = sliceData.sliceNumRows;
     const { top, bottom } = viewModel.fixtures;
+    // rowIndex is the ARIA row number: the row's 1-based position in the whole table, counting rows that are not
+    // loaded or not drawn. It is not the grid track, which counts only the rows drawn in this frame.
+    //   1 .. C                       column facet rows
+    //   C+1 .. H                     top fixture rows                        (H = C + top fixtures)
+    //   H + offsetTop + y0 + 1 ..    data rows: H + absolute data row + 1
+    //   H + totalRows + 1 ..         bottom fixture rows
     const dataRowIndexStart = numColFacetLevels + top.length + data.offsetTop + viewModel.y0 + 1;
     const bottomRowIndexStart = numColFacetLevels + top.length + data.totalRows + 1;
     const rowConfigs: RowContainerConfig[] = [];
@@ -1816,7 +1978,15 @@ export default class StandardLayout extends StandardLayoutBase {
       });
       if (contentDirty) {
         const headerContainer = this.createFacetContainer(cell);
-        const ctx: HeaderCellContext = { viewModel: this.data!, level: 0, key, cell, container: headerContainer, render: (vm: GridDataViewModel) => this.renderWithDataViewModel(vm) };
+        const ctx: HeaderCellContext = {
+          viewModel: this.data!,
+          level: 0,
+          key,
+          cell,
+          container: headerContainer,
+          render: (vm: GridDataViewModel) => this.renderWithDataViewModel(vm),
+          on: this.cellLayoutManager.listen(cell)
+        };
         const headerContent = def.headerCell(ctx);
         this.populateFacetContainer(cell, headerContainer, headerContent);
         const handle = this.appendResizeHandle(cell, side);
@@ -1844,7 +2014,7 @@ export default class StandardLayout extends StandardLayoutBase {
     const numDataRowsVisible = sliceData.sliceNumRows;
     let merges = computeMerges(this.data!.numRowFacetLevels, numDataRowsVisible, sliceData.rowFacets!);
     const rowHeight = this.rowHeightByType.data;
-    const visibleDataHeight = this.mountPoint.clientHeight - viewModel.colFacetsHeight - this.#fixtureMeasurements.topTotal - this.#fixtureMeasurements.bottomTotal;
+    const visibleDataHeight = viewModel.visibleDataHeight;
 
     for (const merge of merges) {
       const isLeaf = merge.level + merge.spanSecondary - 1 === sliceData.rowFacets![0].length - 1;
@@ -2131,7 +2301,7 @@ export default class StandardLayout extends StandardLayoutBase {
             const formatted = valueFormatter(value, dataCtx);
             if (formatted !== undefined) displayValue = formatted;
           }
-          const content = renderer(displayValue, dataCtx, { container: cell, key });
+          const content = renderer(displayValue, dataCtx, { container: cell, key, on: this.cellLayoutManager.listen(cell) });
           if (content !== undefined) addOrReplaceChildren(cell, content);
           cell.dataset.cellType = "value";
           cell.dataset.col = String(dataCtx.colIndex);

@@ -7,7 +7,8 @@
  * row shows the total revenue and units of the sales reps below it.
  *
  * At the start, all groups are expanded. A chevron on each group row expands or collapses that group. A chevron in
- * the header collapses all groups. When any group is collapsed, the header chevron expands all groups.
+ * the header collapses all groups. When any group is collapsed, the header chevron expands all groups. Enter on a
+ * focused group row or on the header does the same as its chevron.
  */
 import Grid, { FlattenedDataViewModel, createRowMeta } from "@superplot/grid/renderer";
 import type { FacetCellRenderer, FacetData, FacetHeaderRenderer } from "@superplot/grid/renderer";
@@ -110,7 +111,7 @@ function spacer(): HTMLElement {
 // 2. Build the visible rows in example code, with group totals. A collapsed group gets its own row but no children.
 // 3. Draw a chevron on each group row with a row facet trackRenderer, and one in the header with a headerRenderer.
 // 4. Keep the collapsed groups in metaState. The renderers read them on each draw, and their click handlers change them.
-// 5. On each chevron click, change metaState, rebuild the visible rows, update the viewmodel with them and redraw.
+// 5. On each chevron click or Enter, change metaState, rebuild the visible rows, update the viewmodel with them and redraw.
 export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): () => void {
   // The grid attaches a shadow root to the element it mounts on. So the grid gets its own child element, and `el`
   // stays reusable after the example is removed.
@@ -137,13 +138,12 @@ export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): ()
 
   // Each group row needs a chevron that the user clicks to expand or collapse the group. The grid draws row facet
   // cells through the row facet's trackRenderer, so a custom trackRenderer draws the chevron and handles the click.
-  // The handler listens on pointerdown because a redraw between press and release can swallow a click.
-  const groupCell: FacetCellRenderer = (label, dataCtx) => {
+  // The handler listens on pointerdown because a redraw between press and release can swallow a click. Enter on the
+  // focused row does the same, so the group can be toggled without a pointer.
+  const groupCell: FacetCellRenderer = (label, dataCtx, ctx) => {
     const meta = dataCtx.flatMeta!;
     if (meta.isLeaf) return { left: spacer(), content: label };
-    const marker = chevron(meta.isExpanded);
-    marker.onpointerdown = (event) => {
-      event.stopPropagation();
+    const toggle = () => {
       const next = new Set(collapsed());
       const key = keys[dataCtx.index]!;
       if (next.has(key)) next.delete(key);
@@ -151,20 +151,38 @@ export function mount(el: HTMLElement, options: { theme: "light" | "dark" }): ()
       viewModel.metaState.set("rowGroups", "collapsed", next);
       rebuild();
     };
+    const marker = chevron(meta.isExpanded);
+    marker.onpointerdown = (event) => {
+      event.stopPropagation();
+      toggle();
+    };
+    ctx.on("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      toggle();
+    });
     return { left: marker, content: label };
   };
 
   // The header needs one chevron that expands or collapses all groups. The grid draws the row facet header through
   // the row facet's headerRenderer, so a custom headerRenderer draws this chevron and handles the click. The chevron
   // shows expanded only while no group is collapsed.
-  const groupHeader: FacetHeaderRenderer = (text) => {
+  const groupHeader: FacetHeaderRenderer = (text, ctx) => {
     const allExpanded = collapsed().size === 0;
-    const marker = chevron(allExpanded);
-    marker.onpointerdown = (event) => {
-      event.stopPropagation();
+    const toggleAll = () => {
       viewModel.metaState.set("rowGroups", "collapsed", new Set(allExpanded ? ALL_GROUP_KEYS : []));
       rebuild();
     };
+    const marker = chevron(allExpanded);
+    marker.onpointerdown = (event) => {
+      event.stopPropagation();
+      toggleAll();
+    };
+    ctx.on("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      toggleAll();
+    });
     return { left: marker, content: text };
   };
 

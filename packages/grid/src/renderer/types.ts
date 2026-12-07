@@ -2,7 +2,7 @@ import { CellRenderer } from "./cell-renderers";
 import { ProjectionState, DataSchema } from "../datamodel/types";
 import { GridDataViewModel } from "./grid-data-viewmodel";
 import { GridConfig } from "./grid-config";
-import { PlaceCellFn } from "./mixins";
+import { CellListenerFn, PlaceCellFn } from "./mixins";
 import PFixture from "./fixture-proto";
 
 export type Theme = Record<string, string | number>;
@@ -234,6 +234,8 @@ export interface FacetRendererContext {
   cell: HTMLElement;
   /** The slot element inside `cell` that the returned content is placed into. Style it to affect only the content area. */
   container: HTMLElement;
+  /** Adds a DOM listener on the cell. See {@link CellListenerFn}. */
+  on: CellListenerFn;
 }
 
 /**
@@ -313,6 +315,8 @@ export interface HeaderCellContext {
   container: HTMLElement;
   /** Redraws the grid with the given viewmodel. Call it after changing state in response to user input so the change shows at once. */
   render: (viewModel: GridDataViewModel) => void;
+  /** Adds a DOM listener on the cell. See {@link CellListenerFn}. */
+  on: CellListenerFn;
 }
 
 // when the renderer takes ownership of the container element (framework like react createRoot rendering)

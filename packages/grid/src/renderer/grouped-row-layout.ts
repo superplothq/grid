@@ -70,6 +70,7 @@ export default class GroupedRowLayout extends StandardLayout {
           render: (vm: GridDataViewModel) => this.renderWithDataViewModel(vm),
           cell,
           container: facetContainer,
+          on: this.cellLayoutManager.listen(cell),
         };
         const { trackRenderer: grpTrackRenderer, styleFns: grpStyleFns } = this.resolveFacetOverrides([label], rowFacetDefs);
         const result = (grpTrackRenderer ?? rowFacetDefs[0].trackRenderer)(label as string, dataCtx, rendererCtx);

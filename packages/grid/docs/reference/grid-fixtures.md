@@ -80,6 +80,20 @@ class RowNumberFixture extends PVerticalFixture {
 
 `hintContentDirty: true` lets a cell that is already in the DOM keep its content, so only cells that scrolled in are drawn. Pass `false` when the content depends on something other than the key.
 
+`placeCellInDom` also returns `on`, which adds a DOM listener on the cell. The grid removes the listener when the content is drawn again or the cell is reused, so call it where the content is drawn, inside `if (contentDirty)`; outside it, `on` does nothing. The rules for renderers apply to fixtures too: do not add listeners to the cell yourself, and give controls inside it `tabindex="-1"`. See [Ownership of the cell](./grid-renderer.md#ownership-of-the-cell). A checkbox fixture that toggles with Space:
+
+```ts
+const [cell, contentDirty, on] = this.placeCellInDom({ /* ... */ });
+if (contentDirty) {
+  cell.replaceChildren(buildCheckbox(rowIndex));
+  on("keydown", (event) => {
+    if (event.key !== " ") return;
+    event.preventDefault();
+    toggleRow(rowIndex);
+  });
+}
+```
+
 A horizontal fixture places one cell per visible column, or one cell spanning them all with `colspan`. A search bar above the header, spanning the row facets and the data columns:
 
 ```ts

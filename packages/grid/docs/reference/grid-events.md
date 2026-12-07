@@ -79,6 +79,8 @@ Three events report the pointer on cells: `cellMouseOver`, `cellMouseOut` and `c
 
 **`cellClick`** fires on a click. Clicks on a resize handle are not reported, and neither is the click a browser synthesizes at the end of a column drag.
 
+**`cellFocus`** fires when a cell receives focus: from a click, an arrow or other navigation key, or Tab into the grid. Its payload is the same [`CellEventPayload`](../../dist/renderer/cell-events.d.ts#CellEventPayload), with the focus event as `originalEvent`. It does not fire when the grid moves focus back to a cell that scrolled out of view and in again. Do not move focus or change the page from the handler: a screen reader user moving through the grid would be taken somewhere else.
+
 **Cost.** Cell events are free until something listens. Resolving which cell is under the pointer only runs while at least one handler is registered for the event. Hover resolution also pauses while the grid scrolls or redraws and resumes 100ms after that activity stops. The cell under the pointer is then resolved again, so a cell that scrolled under a stationary pointer still produces an out and over pair.
 
 See the [cell events example](../../examples/dist/cell-events.ts) for the three events on value cells, row and column headers and the corner.

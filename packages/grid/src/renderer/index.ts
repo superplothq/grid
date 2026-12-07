@@ -2,7 +2,7 @@ import { GridDataViewModel } from "./grid-data-viewmodel";
 import { GridConfig, defaultConfig } from "./grid-config";
 import { FacetPredicate } from "./types";
 import { applyThemeTokens } from "./themes";
-import StandardLayout, { LayoutEvents, CELL_EVENT_NAMES, CellEventName } from "./standard-layout";
+import StandardLayout, { LayoutEvents, CELL_EVENT_NAMES, CellEventName, ScrollAlign } from "./standard-layout";
 import GroupedRowLayout from "./grouped-row-layout";
 import { WithEvents, EventEmitter, addOrReplaceChildren } from "./mixins";
 import { MatchingRuleStore, Matching } from "./match-all";
@@ -60,11 +60,11 @@ export type { ViewModelInitParams } from "./grid-data-viewmodel";
 export { PivotDataViewModel } from "./pivot-data-viewmodel";
 export { FlattenedDataViewModel, createRowMeta } from "./flattened-data-viewmodel";
 export type { BaseViewModel } from "./layout-proto";
-export type { LayoutEvents, ViewDataEmptyPayload } from "./standard-layout";
+export type { LayoutEvents, ViewDataEmptyPayload, ScrollAlign } from "./standard-layout";
 export { PVerticalFixture, PHorizontalFixture } from "./fixture-proto";
 export type { BaseFixtureViewModel } from "./fixture-proto";
 export type { EventEmitter };
-export type { PlaceCellFn, PlaceCellOpts, CellClassList, CellRole } from "./mixins";
+export type { PlaceCellFn, PlaceCellOpts, CellClassList, CellRole, CellListenerFn } from "./mixins";
 export {
   textRenderer,
   createChartRenderer,
@@ -394,6 +394,18 @@ export default class Grid extends GridWithEvents {
         this.draw();
       }
     });
+
+    container.addEventListener("keydown", (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+      const cell = e.target as HTMLElement;
+      if (cell.dataset.cellType !== "column-facet") return;
+      if (parseInt(cell.dataset.level!, 10) !== this.#layout.data!.numColFacetLevels - 1) return;
+      e.preventDefault();
+      const ctrl = this.#layout.changeLeafColWidth(parseInt(cell.dataset.col!, 10));
+      ctrl.byDelta(e.key === "ArrowRight" ? this.#config.keyboardResizeStep : -this.#config.keyboardResizeStep);
+      ctrl.commit();
+      this.draw();
+    });
   }
 
   // TODO[beforeRelease] all the other methods are call as setData() ; here also do the same. Remove the pattern setter
@@ -641,17 +653,44 @@ export default class Grid extends GridWithEvents {
   /**
    * Scrolls to a row or column. A row index counts all rows in the source (`0` to `totalRows - 1`), including rows
    * the viewmodel does not hold, so with pagination it is the cell event's `row` plus the viewmodel's `offsetTop`.
-   * A column index is the same as in the viewmodel's data. Throws if `data` has not been set.
+   * A column index is the same as in the viewmodel's data. Throws if `data` has not been set, or if the grid has not
+   * been drawn yet, because scrolling uses the sizes measured in the last render.
    * @param axis - Which axis to scroll.
    * @param absoluteIndex - The row or column to scroll to.
+   * @param align - Where the row or column ends up. See {@link ScrollAlign}. Default: `"start"`.
    */
-  scrollTo(axis: "row" | "column", absoluteIndex: number): void {
+  scrollTo(axis: "row" | "column", absoluteIndex: number, align: ScrollAlign = "start"): void {
     if (!this.#data) throw new Error("Data is not set!");
     if (axis === "row") {
-      this.#layout.scrollToRow(absoluteIndex);
+      this.#layout.scrollToRow(absoluteIndex, align);
     } else {
-      this.#layout.scrollToCol(absoluteIndex);
+      this.#layout.scrollToCol(absoluteIndex, align);
     }
+  }
+
+  /**
+   * Sets the width of a data column in pixels and draws the grid, as a drag on its resize handle does. The column must
+   * be in view. Use it to offer a resize without dragging, e.g. from a header menu. WCAG 2.2 criterion 2.5.7 (Dragging
+   * Movements, level AA) requires that a column resized by dragging can also be resized with single clicks.
+   * @param col - The column, as in the viewmodel's data.
+   * @param width - The new width in pixels.
+   */
+  setColumnWidth(col: number, width: number): void {
+    const ctrl = this.#layout.changeLeafColWidth(col);
+    ctrl.byAbsValue(width);
+    ctrl.commit();
+    this.draw();
+  }
+
+  /**
+   * Fits the width of a data column to its content and draws the grid, as a double click on its resize handle does.
+   * The column must be in view. With {@link setColumnWidth}, it lets a header menu or button resize columns without
+   * dragging, as WCAG 2.2 criterion 2.5.7 requires.
+   * @param col - The column, as in the viewmodel's data.
+   */
+  autofitColumn(col: number): void {
+    this.#layout.autofitLeafColWidth(col);
+    this.draw();
   }
 
   /** Removes all highlights and emits `highlightRemoved` for each. See {@link Grid} for how highlights work. */

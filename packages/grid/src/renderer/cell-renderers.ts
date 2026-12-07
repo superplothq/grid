@@ -1,6 +1,7 @@
 import { scaleLinear } from "d3-scale";
 import { line, curveCatmullRom } from "d3-shape";
 import { FacetCellRenderer, FacetHeaderRenderer, ValueCellDataContext } from "./types";
+import { CellListenerFn } from "./mixins";
 
 /**
  * DOM-side context for a cell: where to draw and how to recognise the cell again.
@@ -10,6 +11,8 @@ export interface RendererContext {
   container: HTMLElement;
   /** Identity of the cell across render cycles. Cells are pooled and reused while scrolling, so a renderer that keeps per-cell state (e.g. a React root mounted on `container`) should store it under this key. */
   key: string;
+  /** Adds a DOM listener on the cell. See {@link CellListenerFn}. */
+  on: CellListenerFn;
 }
 
 /**

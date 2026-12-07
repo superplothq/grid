@@ -1,5 +1,6 @@
 import { CellDecorator } from "./cell-manager";
 import { CellRole, PlaceCellOpts } from "./mixins";
+import { setAttr, spanAttr } from "./utils";
 
 // Where a row sits in the tree of a grouped or tree grid.
 // - level: how deep the row is, 1 for a top-level row.
@@ -35,15 +36,6 @@ interface AriaCellOpts {
 interface AriaRowOpts {
   rowIndex: number;
   tree: RowTreeInfo | undefined;
-}
-
-export function setAttr(el: HTMLElement, name: string, value: string | null): void {
-  if (value === null) el.removeAttribute(name);
-  else if (el.getAttribute(name) !== value) el.setAttribute(name, value);
-}
-
-function spanAttr(span: number | undefined): string | null {
-  return span !== undefined && span > 1 ? String(span) : null;
 }
 
 export const cellPlacementDecorator: CellDecorator<CellPlacementOpts> = {
@@ -124,6 +116,8 @@ export const ariaCellDecorator: CellDecorator<AriaCellOpts> = {
     setAttr(cell, "aria-colindex", isContent && opts.colIndex !== undefined ? String(opts.colIndex) : null);
     setAttr(cell, "aria-colspan", isContent ? spanAttr(opts.extraStyles.colspan) : null);
     setAttr(cell, "aria-rowspan", isContent ? spanAttr(opts.extraStyles.rowspan) : null);
+    if (!isContent) cell.removeAttribute("tabindex");
+    else if (!cell.hasAttribute("tabindex")) cell.setAttribute("tabindex", "-1");
   },
   clear: (cell) => {
     cell.removeAttribute("aria-hidden");
@@ -131,6 +125,7 @@ export const ariaCellDecorator: CellDecorator<AriaCellOpts> = {
     cell.removeAttribute("aria-colindex");
     cell.removeAttribute("aria-colspan");
     cell.removeAttribute("aria-rowspan");
+    cell.removeAttribute("tabindex");
   },
 };
 

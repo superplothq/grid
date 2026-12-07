@@ -14,6 +14,8 @@ export interface GridConfig {
   overscan: number;
   /** When `true`, column facet cells render a drag handle on the right edge for interactive column resizing. Double-click the handle to auto-fit to content width. Default: `true`. */
   enableResizeUI: boolean;
+  /** Width in pixels that one Alt+ArrowLeft or Alt+ArrowRight press on a focused leaf column header shrinks or widens the column by. Applies only when `enableResizeUI` is `true`. Default: `10`. */
+  keyboardResizeStep: number;
   /** Fixture classes to instantiate on each edge of the grid. The layout creates one instance per class and positions them in array order. See [Grid fixtures](../../docs/reference/grid-fixtures.md). */
   fixtures: LayoutFixtureClasses;
   /** Name of the theme to apply. The grid resolves the theme via `getTheme(name)` and sets CSS custom properties on the grid container. Default: `"light"`. See [Grid theme](../../docs/reference/grid-theme.md). */
@@ -57,6 +59,8 @@ export interface GridConfig {
    * ```
    */
   ariaLabelledBy?: string;
+  /** When `true`, the grid draws a ring, colored by the theme's `--focus-ring-color`, around the cell that has keyboard focus. Turn it off only to draw your own indicator, e.g. with a `.cell:focus-visible` rule. Default: `true`. */
+  showFocusRing: boolean;
 }
 
 export const defaultConfig: GridConfig = {
@@ -64,12 +68,14 @@ export const defaultConfig: GridConfig = {
   defaultCellWidth: 50,
   overscan: 2,
   enableResizeUI: true,
+  keyboardResizeStep: 10,
   theme: "light",
   columnAutosizingStrategyOnScroll: "max-seen",
   dataFetchDebounceMs: 150,
   loadingRenderer: blankGridLoadingRenderer,
   hoverEffect: "row",
   hoverStyleRenderer: defaultHoverStyleRenderer,
+  showFocusRing: true,
   fixtures: {
     top: [],
     left: [],
