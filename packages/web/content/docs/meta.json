@@ -15,6 +15,7 @@
     "[Custom Cell Renderers](/grid/docs/samples/custom-cell-renderers)",
     "headless",
     "fixtures",
+    "accessibility",
     "---Core Components & API---",
     "datasource",
     "datamodel",

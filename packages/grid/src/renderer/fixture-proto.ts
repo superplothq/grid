@@ -47,9 +47,15 @@ export default abstract class PFixture {
 
   /**
    * Called by the grid on every render: on each draw, on every scroll frame, when the viewport changes, and on any
-   * other change that redraws the grid. In it, place each visible cell of the fixture with `placeCellInDom`, and
-   * return the cells that are new to the DOM in `nodesToAppend`. The grid owns the DOM append: it appends the
-   * returned cells itself, so do not append them yourself.
+   * other change that redraws the grid. Place each visible cell of the fixture with `placeCellInDom` and return all of
+   * them, including cells that were already on screen. The grid adds them to the DOM, so do not append them yourself.
+   *
+   * The order of the cells in the array is the order they are placed in the layout. For a vertical fixture, the cells
+   * are placed top to bottom, starting at the first visible row. For a horizontal fixture, they are placed left to
+   * right. Use `null` for a position with no cell.
+   *
+   * A cell of a vertical fixture that spans several rows goes at the index of its first row, with `null` at the rows
+   * it covers. Set the span with `extraStyles.rowspan` when placing the cell.
    * @param viewModel - The visible range, `x0`, `y0`, `x1`, `y1`, in the viewmodel's indexes.
    * @param fixtureViewModel - Where the fixture sits in the grid.
    * @param sliceData - The viewmodel's data for the visible range.
@@ -58,9 +64,7 @@ export default abstract class PFixture {
     viewModel: BaseViewModel,
     fixtureViewModel: BaseFixtureViewModel,
     sliceData: BaseSliceResult
-  ): {
-    nodesToAppend: HTMLElement[];
-  };
+  ): (HTMLElement | null)[];
 }
 
 /**

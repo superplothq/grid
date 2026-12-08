@@ -2,7 +2,7 @@ import { CellRenderer } from "./cell-renderers";
 import { ProjectionState, DataSchema } from "../datamodel/types";
 import { GridDataViewModel } from "./grid-data-viewmodel";
 import { GridConfig } from "./grid-config";
-import { PlaceCellFn } from "./mixins";
+import { CellListenerFn, PlaceCellFn } from "./mixins";
 import PFixture from "./fixture-proto";
 
 export type Theme = Record<string, string | number>;
@@ -234,6 +234,8 @@ export interface FacetRendererContext {
   cell: HTMLElement;
   /** The slot element inside `cell` that the returned content is placed into. Style it to affect only the content area. */
   container: HTMLElement;
+  /** Adds a DOM listener on the cell. See {@link CellListenerFn}. */
+  on: CellListenerFn;
 }
 
 /**
@@ -313,6 +315,8 @@ export interface HeaderCellContext {
   container: HTMLElement;
   /** Redraws the grid with the given viewmodel. Call it after changing state in response to user input so the change shows at once. */
   render: (viewModel: GridDataViewModel) => void;
+  /** Adds a DOM listener on the cell. See {@link CellListenerFn}. */
+  on: CellListenerFn;
 }
 
 // when the renderer takes ownership of the container element (framework like react createRoot rendering)
@@ -438,8 +442,8 @@ export interface CellToMeasure {
  * @param config - The grid config passed by user, merged with defaults.
  * @param con - The grid's container element, which holds every cell.
  * @param placeCellInDom - Provided by the grid. The fixture must call it for each of its cells on every render, and
- *   use the result: draw into `cell` when `contentDirty` is `true`, and add `cell` to the `nodesToAppend` that
- *   `getCellsToRender` returns when `needAppend` is `true`. See {@link PlaceCellFn}.
+ *   use the result: draw into `cell` when `contentDirty` is `true`, and return `cell` from `getCellsToRender` at the
+ *   index of the position it starts on. See {@link PlaceCellFn}.
  */
 export type PFixtureCls = new (config: GridConfig, con: HTMLElement, placeCellInDom: PlaceCellFn) => PFixture;
 /**

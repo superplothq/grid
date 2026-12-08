@@ -16,6 +16,8 @@ export function addOrReplaceChildren(parent: HTMLElement, child: string | HTMLEl
  */
 export type CellClassList = (string | false | null | undefined)[];
 
+export type CellRole = "gridcell" | "columnheader" | "rowheader" | "none" | "hidden";
+
 /**
  * The options a {@link PlaceCellFn} call takes. They decide which element the cell gets, where it sits in the grid,
  * and how it is styled.
@@ -23,12 +25,13 @@ export type CellClassList = (string | false | null | undefined)[];
 export interface PlaceCellOpts {
   /** Identifies the cell across renders. The grid uses the key as given, so give each cell its own key, e.g. a fixture prefix plus the row index in the viewmodel's data (`ln-${viewModel.y0 + j}`). The same key gets the same element on the next render. Keys share one pool with the grid's own cells, so the prefix must not clash with them. */
   key: string;
+  role: CellRole;
   /** CSS classes to add to the cell. */
   cls: CellClassList;
-  /** The 1-based CSS grid row line the cell starts at. */
-  gridRow: number;
   /** The 1-based CSS grid column line the cell starts at. */
   gridCol: number;
+  /* the cell's column among all columns of the grid, including those not rendered */
+  colIndex?: number;
   /** Set to `true` when the content has not changed since the last render. The returned `contentDirty` is then `true` only for a cell that is new in the DOM. */
   hintContentDirty?: boolean;
   /** Styles to set on the cell: spans (`colspan`, `rowspan`), sticky offsets (`top`, `bottom`, `left`, `right`), a CSS `transform`, and sizes (`width`, `minWidth`, `maxWidth`). Offsets and sizes are in pixels. */
@@ -47,79 +50,94 @@ export interface PlaceCellOpts {
 }
 
 /**
+ * Adds a DOM listener on the cell for any event type. The grid removes the listener when the cell content is drawn
+ * again or the cell is reused, so call it each time the content is drawn. Key, focus and clipboard listeners run only
+ * for events on the cell itself, not on an element inside it. Call `preventDefault()` in a keydown listener to stop
+ * the grid's own handling of the key, such as moving focus.
+ */
+// eslint-disable-next-line no-undef
+export type CellListenerFn = <K extends keyof HTMLElementEventMap>(type: K, handler: (e: HTMLElementEventMap[K]) => void) => void;
+
+/**
  * Places one cell in the grid for the current render. The grid provides the implementation; consumer code calls it
- * and should not write its own, except in rare cases.
+ * and should not write its own, except in rare cases. It sets the cell's column and spans, but not its row: the grid
+ * puts the cell in its row (the first row, for a cell that spans rows).
  *
- * Returns `[cell, needAppend, contentDirty]`:
+ * Returns `[cell, contentDirty, on]`:
  * - `cell`: the element for `opts.key`. The same key gets the same element across renders while it stays in view.
- * - `needAppend`: `true` when the element is new to the DOM.
  * - `contentDirty`: `true` when the cell content must be drawn again.
+ * - `on`: adds a DOM listener on the cell. See {@link CellListenerFn}. It has an effect only when
+ *   `contentDirty` is `true`, so call it where the content is drawn.
  *
  * A cell whose key is not placed in a render is removed.
  */
-export type PlaceCellFn = (opts: PlaceCellOpts) => [HTMLElement, boolean, boolean];
+export type PlaceCellFn = (opts: PlaceCellOpts) => [HTMLElement, boolean, CellListenerFn];
+
+export const NOOP_LISTENER: CellListenerFn = () => {};
+
+const FOCUSED_ELEMENT_EVENTS = new Set<string>(["keydown", "keyup", "focus", "blur", "focusin", "focusout", "copy", "cut", "paste"]);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Constructor<T = object> = abstract new (...args: any[]) => T;
 
 interface HasCellManager {
-  cellManager: CellManager;
+  cellManager: CellManager<PlaceCellOpts>;
 }
 
 export function WithCellPlacement<TBase extends Constructor<HasCellManager>>(Base: TBase) {
   abstract class Mixed extends Base {
-    placeCellInDom(opts: PlaceCellOpts): [HTMLElement, boolean, boolean] {
-      const [cell, needAppend] = this.cellManager.acquire(opts.key);
-      const contentDirty = needAppend || !opts.hintContentDirty;
+    // Custom renderers and fixtures that need DOM events on a cell, such as key down, cannot add listeners to the cell's
+    // element themselves. The grid reuses cell elements, for the same cell on the next draw and for another cell after
+    // scrolling, and it cannot remove a listener it does not know about, so such a listener would run twice or for the
+    // wrong cell. They add listeners through the grid instead:
+    // 1. `listen` gives them a wrapper. When a custom renderer or fixture calls it, the wrapper adds the handler as a DOM
+    //    listener on the cell's element, with the abort signal of a controller kept here for that cell. Key, focus and
+    //    clipboard events fire on the focused element, so for those the handler runs only when the cell itself is the
+    //    target, not an element inside it.
+    // 2. The DOM calls the handler before the grid's own listeners on the grid container, so a key down handler that
+    //    calls `preventDefault()` stops the grid's handling of that key.
+    // 3. `removeListeners` sends the abort signal when the cell's content is drawn again or the cell goes back to the
+    //    pool. That removes all of its handlers at once, so the element is reused without them.
+    #listeners = new Map<HTMLElement, AbortController>();
 
-      const cellCls = ["cell", ...opts.cls].filter(Boolean).join(" ");
-      if (cell.className !== cellCls) {
-        cell.className = cellCls;
-      }
+    placeCellInDom(opts: PlaceCellOpts): [HTMLElement, boolean] {
+      const [cell, isNewlyAcquired] = this.cellManager.acquire(opts.key, opts);
+      const contentDirty = isNewlyAcquired || !opts.hintContentDirty;
+      if (contentDirty) this.removeListeners(cell);
+      return [cell, contentDirty];
+    }
 
-      const gridCol = opts.extraStyles.colspan
-        ? `${opts.gridCol} / span ${opts.extraStyles.colspan}`
-        : `${opts.gridCol}`;
-      if (cell.style.gridColumn !== gridCol) {
-        cell.style.gridColumn = gridCol;
-      }
-      const gridRow = opts.extraStyles.rowspan
-        ? `${opts.gridRow} / span ${opts.extraStyles.rowspan}`
-        : `${opts.gridRow}`;
-      if (cell.style.gridRow !== gridRow) {
-        cell.style.gridRow = gridRow;
-      }
+    listen(cell: HTMLElement): CellListenerFn {
+      return (type, handler) => {
+        let controller = this.#listeners.get(cell);
+        if (!controller) {
+          controller = new AbortController();
+          this.#listeners.set(cell, controller);
+        }
+        const listener = FOCUSED_ELEMENT_EVENTS.has(type)
+          ? (e: Parameters<typeof handler>[0]) => { if (e.target === cell) handler(e); }
+          : handler;
+        cell.addEventListener(type, listener, { signal: controller.signal });
+      };
+    }
 
-      if (opts.extraStyles.top !== undefined) {
-        cell.style.top = `${opts.extraStyles.top}px`;
-      }
-      if (opts.extraStyles.left !== undefined) {
-        cell.style.left = `${opts.extraStyles.left}px`;
-      }
-      if (opts.extraStyles.bottom !== undefined) {
-        cell.style.bottom = `${opts.extraStyles.bottom}px`;
-      }
-      if (opts.extraStyles.right !== undefined) {
-        cell.style.right = `${opts.extraStyles.right}px`;
-      }
-      if (opts.extraStyles.transform !== undefined && cell.style.transform !== opts.extraStyles.transform) {
-        cell.style.transform = opts.extraStyles.transform;
-      }
-      if (opts.extraStyles.width !== undefined) {
-        cell.style.width = `${opts.extraStyles.width}px`;
-      }
-      if (opts.extraStyles.minWidth !== undefined) {
-        cell.style.minWidth = `${opts.extraStyles.minWidth}px`;
-      }
-      if (opts.extraStyles.maxWidth !== undefined) {
-        cell.style.maxWidth = `${opts.extraStyles.maxWidth}px`;
-      }
-
-      return [cell, needAppend, contentDirty];
+    removeListeners(cell: HTMLElement): void {
+      const controller = this.#listeners.get(cell);
+      if (!controller) return;
+      controller.abort();
+      this.#listeners.delete(cell);
     }
   }
   return Mixed;
 }
+
+export class CellLayoutManager extends WithCellPlacement(class {
+  cellManager: CellManager<PlaceCellOpts>;
+
+  constructor(cellManager: CellManager<PlaceCellOpts>) {
+    this.cellManager = cellManager;
+  }
+}) {}
 
 type EventHandler<T> = (payload: T) => void;
 

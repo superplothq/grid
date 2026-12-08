@@ -1,6 +1,5 @@
 import { GridConfig } from "./grid-config";
 import { GridDataViewModel } from "./grid-data-viewmodel";
-import CellManager from "./cell-manager";
 
 /**
  * The range of the viewmodel's data that the grid is rendering, in column (`x`) and row (`y`) indexes. The indexes
@@ -22,14 +21,12 @@ export default abstract class PLayout {
   data: GridDataViewModel | undefined;
   config: GridConfig;
   mountPoint: HTMLElement;
-  cellManager: CellManager;
   onBeforeMeasure: (() => void) | null = null;
 
 
-  constructor(config: GridConfig, mountPoint: HTMLElement, cellManager: CellManager) {
+  constructor(config: GridConfig, mountPoint: HTMLElement) {
     this.config = config;
     this.mountPoint = mountPoint;
-    this.cellManager = cellManager;
   }
 
   setData(data: GridDataViewModel): void {

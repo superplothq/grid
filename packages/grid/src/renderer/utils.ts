@@ -167,3 +167,17 @@ export function resolveFacetSpan(facets: (string | null)[][], level: number, ind
   while (to < count - 1 && sameCell(to + 1, index)) to++;
   return [from, to];
 }
+
+export function setAttr(el: HTMLElement, name: string, value: string | null): void {
+  if (value === null) el.removeAttribute(name);
+  else if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+}
+
+export function spanAttr(span: number | undefined): string | null {
+  return span !== undefined && span > 1 ? String(span) : null;
+}
+
+export function readInt(el: Element, name: string, fallback: number): number {
+  const value = el.getAttribute(name);
+  return value === null ? fallback : Number(value);
+}

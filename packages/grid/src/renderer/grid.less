@@ -18,10 +18,47 @@
   margin-left: calc(-1 * var(--offset-x, 0px));
 }
 
+.grid-content.focus-ring {
+  outline: none;
+
+  .cell:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+
+  > .focus-ring-overlay {
+    display: none;
+    position: sticky;
+    top: 0;
+    left: 0;
+    grid-row: 1 / -1;
+    grid-column: 1 / -1;
+    align-self: start;
+    justify-self: start;
+    z-index: 10001;
+    pointer-events: none;
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+
+  &:focus-visible > .focus-ring-overlay {
+    display: block;
+  }
+}
+
+.grid-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  grid-template-rows: subgrid;
+  pointer-events: none;
+}
+
   /* Base cell styling */
 .cell {
   padding: calc(var(--cell-padding-y) * 1px) calc(var(--cell-padding-x) * 1px);
   margin: 0;
+  pointer-events: auto;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -219,6 +256,15 @@
       width: 8px;
       height: 70%;
       z-index: 1;
+
+      &::before {
+        content: "";
+        position: absolute;
+        top: -22%;
+        bottom: -22%;
+        left: -8px;
+        right: -8px;
+      }
 
       &::after {
         content: "";

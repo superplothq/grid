@@ -263,7 +263,7 @@ export const features: FeatureLink[] = [
   { hashPath: 'features/performance', title: 'Fast and realtime', href: `${gridDemosPath}/finance`, icon: 'gauge', body: 'Virtualized rendering with smooth scrolling and lightweight dom management that provides blazing fast rendering performance for realtime updates.' },
   { hashPath: 'features/in-cell-charts', title: 'In-cell charts', href: `${docsPath}/samples/custom-cell-renderers`, icon: 'chart', body: 'Render sparklines, bars and heatmaps inside cells with custom renderers.' },
   { hashPath: 'features/data-operations', title: 'Sort, filter, paginate, project', href: `${docsPath}/headless`, icon: 'filter', body: 'Sorting, filtering, pagination and dimensional projections handled at the data layer.' },
-  { hashPath: 'features/accessibility', title: 'Accessible', href: gridDocsPath, icon: 'accessibility', body: 'Semantic, keyboard-reachable DOM with expanding ARIA and screen-reader support.', comingSoon: true },
+  { hashPath: 'features/accessibility', title: 'Accessible', href: `${docsPath}/accessibility`, icon: 'accessibility', body: 'Semantic, keyboard-reachable DOM with expanding ARIA and screen-reader support.' },
   { hashPath: 'features/theming', title: 'Themable', href: `${gridDemosPath}/infrastructure`, icon: 'palette', body: 'Theme tokens and renderer CSS to match any design, in light and dark.' },
 ];
 

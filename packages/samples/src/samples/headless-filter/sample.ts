@@ -45,13 +45,12 @@ export function mount(el: HTMLElement, ctx: SampleContext): () => void {
     getHeight(): number {
       return 44;
     }
-    getCellsToRender(view: BaseViewModel, fixture: BaseFixtureViewModel, slice: BaseSliceResult): { nodesToAppend: HTMLElement[] } {
-      const nodesToAppend: HTMLElement[] = [];
+    getCellsToRender(view: BaseViewModel, fixture: BaseFixtureViewModel, slice: BaseSliceResult): (HTMLElement | null)[] {
       const vm = view as unknown as { fixedLeftVTrackPositions?: number[] };
       const numRowFacetLevels = this.data!.numRowFacetLevels;
-      const [cell, needAppend, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty] = this.placeCellInDom({
         key: "search-bar",
-        gridRow: fixture.track,
+        role: "gridcell",
         gridCol: 1,
         hintContentDirty: true,
         cls: ["header", ...fixture.suggestedCls],
@@ -65,8 +64,7 @@ export function mount(el: HTMLElement, ctx: SampleContext): () => void {
         cell.style.cssText += "padding:0 12px;";
         cell.replaceChildren(buildSearchBar());
       }
-      if (needAppend) nodesToAppend.push(cell);
-      return { nodesToAppend };
+      return [cell];
     }
   }
 

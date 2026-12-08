@@ -2,15 +2,25 @@ import StandardLayout, { CellRenderResult, ViewModel } from "./standard-layout";
 import { FlatSliceResult, FacetDataContext, FacetRendererContext, CellToMeasure, BaseSliceResult } from "./types";
 import { GridDataViewModel } from "./grid-data-viewmodel";
 import { FlattenedDataViewModel } from "./flattened-data-viewmodel";
+import { RowTreeInfo } from "./cell-decorators";
 
 
 export default class GroupedRowLayout extends StandardLayout {
+  protected getGridRole(sliceData: BaseSliceResult): "grid" | "treegrid" {
+    return (sliceData as FlatSliceResult).rowMeta.length > 0 ? "treegrid" : "grid";
+  }
+
+  protected getRowTree(sliceData: BaseSliceResult, sliceRow: number): RowTreeInfo | undefined {
+    const meta = (sliceData as FlatSliceResult).rowMeta[sliceRow];
+    if (!meta) return undefined;
+    return { level: meta.depth + 1, expanded: meta.isLeaf ? undefined : meta.isExpanded };
+  }
+
   protected renderRowFacets(sliceData: BaseSliceResult, viewModel: ViewModel, ctx: { hintContentDirty: boolean | undefined }): CellRenderResult {
     const cellsToMeasure: CellToMeasure[] = [];
     const adjustCells: { cell: HTMLElement; level: number }[] = [];
-    const nodesToAppend: HTMLElement[] = [];
     const flatSlice = sliceData as FlatSliceResult;
-    if (!flatSlice.rowFacets || flatSlice.rowFacets.length === 0) return { cellsToMeasure, adjustCells, nodesToAppend };
+    if (!flatSlice.rowFacets || flatSlice.rowFacets.length === 0) return { cellsToMeasure, adjustCells };
 
     const numColFacetLevels = this.data!.numColFacetLevels;
     const hintContentDirty = ctx.hintContentDirty;
@@ -30,9 +40,10 @@ export default class GroupedRowLayout extends StandardLayout {
       const extraStyles: Record<string, number | string> = {
         left,
       };
-      const [cell, needAppend, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty] = this.cellLayoutManager.placeCellInDom({
         key,
-        gridRow: gridRowOffset + numColFacetLevels + j + 1,
+        role: "rowheader",
+        colIndex: gridColOffset + 1,
         gridCol: gridColOffset + 1,
         hintContentDirty,
         cls: ["row-facet", "facet-r-edge", "grouped-row", j === 0 && "row-first", j === flatSlice.rowFacets.length - 1 && "row-last"],
@@ -59,6 +70,7 @@ export default class GroupedRowLayout extends StandardLayout {
           render: (vm: GridDataViewModel) => this.renderWithDataViewModel(vm),
           cell,
           container: facetContainer,
+          on: this.cellLayoutManager.listen(cell),
         };
         const { trackRenderer: grpTrackRenderer, styleFns: grpStyleFns } = this.resolveFacetOverrides([label], rowFacetDefs);
         const result = (grpTrackRenderer ?? rowFacetDefs[0].trackRenderer)(label as string, dataCtx, rendererCtx);
@@ -71,9 +83,9 @@ export default class GroupedRowLayout extends StandardLayout {
       cell.dataset.level = "0";
       // Used by changeLeftStickyTrackWidth to shift subsequent track cells' style.left during live drag
       cell.dataset.leftStickyTrackIndex = String(this.numLeftFixtures);
-      needAppend && nodesToAppend.push(cell);
+      this.addCellToLayout(gridRowOffset + numColFacetLevels + j, cell);
       adjustCells.push({ cell, level: gridColOffset });
     }
-    return { cellsToMeasure, adjustCells, nodesToAppend };
+    return { cellsToMeasure, adjustCells };
   }
 }

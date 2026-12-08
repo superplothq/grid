@@ -14,6 +14,8 @@ export interface GridConfig {
   overscan: number;
   /** When `true`, column facet cells render a drag handle on the right edge for interactive column resizing. Double-click the handle to auto-fit to content width. Default: `true`. */
   enableResizeUI: boolean;
+  /** Width in pixels that one Alt+ArrowLeft or Alt+ArrowRight press on a focused leaf column header shrinks or widens the column by. Applies only when `enableResizeUI` is `true`. Default: `10`. */
+  keyboardResizeStep: number;
   /** Fixture classes to instantiate on each edge of the grid. The layout creates one instance per class and positions them in array order. See [Grid fixtures](../../docs/reference/grid-fixtures.md). */
   fixtures: LayoutFixtureClasses;
   /** Name of the theme to apply. The grid resolves the theme via `getTheme(name)` and sets CSS custom properties on the grid container. Default: `"light"`. See [Grid theme](../../docs/reference/grid-theme.md). */
@@ -34,6 +36,33 @@ export interface GridConfig {
    * cleared. See {@link HoverStyleRenderer}.
    */
   hoverStyleRenderer: HoverStyleRenderer;
+  /**
+   * Name of the grid that screen readers announce when focus enters it, e.g. `"Sales by region"`. Use it when the
+   * page shows no title for the grid. When it does, use `ariaLabelledBy` instead, so the name always matches the
+   * visible title.
+   *
+   * ```ts
+   * new Grid({ ariaLabel: "Sales by region" }, mountPoint);
+   * ```
+   */
+  ariaLabel?: string;
+  /**
+   * Id of an element on the page whose text names the grid, usually the heading above it. Screen readers announce
+   * that text when focus enters the grid.
+   *
+   * ```html
+   * <h2 id="sales-title">Sales by region</h2>
+   * <div id="grid-mount"></div>
+   * ```
+   * ```ts
+   * new Grid({ ariaLabelledBy: "sales-title" }, document.getElementById("grid-mount")!);
+   * ```
+   */
+  ariaLabelledBy?: string;
+  /** When `true`, the grid draws a ring, colored by the theme's `--focus-ring-color`, around the cell that has keyboard focus. Turn it off only to draw your own indicator, e.g. with a `.cell:focus-visible` rule. Default: `true`. */
+  showFocusRing: boolean;
+  /** When `true`, the grid keeps its cells in the DOM in the order they appear on screen, row by row and left to right. Screen readers read cells, and find the row and column headers of a cell, in DOM order. Without it, cells that scroll into view are added at the end, so a scrolled grid can be read in the wrong order. Default: `false`. */
+  applyDomOrderOfCells: boolean;
 }
 
 export const defaultConfig: GridConfig = {
@@ -41,12 +70,15 @@ export const defaultConfig: GridConfig = {
   defaultCellWidth: 50,
   overscan: 2,
   enableResizeUI: true,
+  keyboardResizeStep: 10,
   theme: "light",
   columnAutosizingStrategyOnScroll: "max-seen",
   dataFetchDebounceMs: 150,
   loadingRenderer: blankGridLoadingRenderer,
   hoverEffect: "row",
   hoverStyleRenderer: defaultHoverStyleRenderer,
+  showFocusRing: true,
+  applyDomOrderOfCells: false,
   fixtures: {
     top: [],
     left: [],
