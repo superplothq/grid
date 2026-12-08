@@ -5,6 +5,7 @@ import type {
   BaseFixtureViewModel,
   BaseSliceResult,
   BaseViewModel,
+  CellListenerFn,
   CellRenderer,
   ColAutoSizeConfig,
   FacetCellRenderer,
@@ -352,9 +353,9 @@ export function mount(el: HTMLElement): () => void {
   }
 
   /* ---- render a value into a fixture cell using the column's renderer ---- */
-  function applyRenderer(cell: HTMLElement, col: ColumnDef, server: Server, rowIndex: number, viewModel: GridDataViewModel): void {
+  function applyRenderer(cell: HTMLElement, col: ColumnDef, server: Server, rowIndex: number, viewModel: GridDataViewModel, on: CellListenerFn): void {
     const dataCtx = { viewModel, rowIndex, colIndex: -1, rawValue: server } as unknown as ValueCellDataContext;
-    const out = col.renderer(server, dataCtx, { container: cell, key: cell.dataset.key ?? "" });
+    const out = col.renderer(server, dataCtx, { container: cell, key: cell.dataset.key ?? "", on });
     if (out == null) return;
     if (typeof out === "string") cell.appendChild(document.createTextNode(out));
     else if (Array.isArray(out)) cell.append(...out);
@@ -387,7 +388,7 @@ export function mount(el: HTMLElement): () => void {
           if (!server) continue;
           const absRow = viewModel.y0 + j;
           const key = `${side}-${slot}-${absRow}`;
-          const [cell, contentDirty] = this.placeCellInDom({
+          const [cell, contentDirty, on] = this.placeCellInDom({
             key,
             role: "gridcell",
             gridCol: track,
@@ -403,7 +404,7 @@ export function mount(el: HTMLElement): () => void {
             // (horizontal) rule stops at the pinned columns. Re-add it inline (skip
             // the top visible row, matching the .row-first data cells).
             cell.style.setProperty("border-top", j > 0 ? "1px solid var(--horizontal-border-color)" : "none");
-            applyRenderer(cell, col, server, viewModel.y0 + j, this.data!);
+            applyRenderer(cell, col, server, viewModel.y0 + j, this.data!, on);
             cell.dataset.cellType = "value";
             cell.dataset.row = String(absRow);
           }

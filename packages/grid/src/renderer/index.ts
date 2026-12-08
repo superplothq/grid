@@ -481,6 +481,7 @@ export default class Grid extends GridWithEvents {
   // hand it to a framework (a React root binds to the element), so it must not be recreated per draw.
   #showLoading(): void {
     this.#layout.collapseScrollArea();
+    this.#layout.gridContainer.setAttribute("aria-busy", "true");
 
     if (this.#loadingEl) {
       this.#loadingEl.style.display = "block";

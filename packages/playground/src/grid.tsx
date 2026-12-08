@@ -121,6 +121,8 @@ class CheckboxFixture extends PVerticalFixture {
   headerCell(): HTMLElement {
     const cb = document.createElement("input");
     cb.type = "checkbox";
+    cb.tabIndex = -1;
+    cb.setAttribute("aria-label", "Select all rows");
     return cb;
   }
 
@@ -131,7 +133,7 @@ class CheckboxFixture extends PVerticalFixture {
       const rowIndex = viewModel.y0 + j;
       const key = `chk-${rowIndex}`;
 
-      const [cell, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty, on] = this.placeCellInDom({
         key,
         role: "gridcell",
         gridCol: fixtureViewModel.track,
@@ -145,7 +147,14 @@ class CheckboxFixture extends PVerticalFixture {
       if (contentDirty) {
         const cb = document.createElement("input");
         cb.type = "checkbox";
+        cb.tabIndex = -1;
+        cb.setAttribute("aria-label", `Select row ${rowIndex + 1}`);
         cell.replaceChildren(cb);
+        on("keydown", (event) => {
+          if (event.key !== " ") return;
+          event.preventDefault();
+          cb.click();
+        });
       }
 
       cells.push(cell);
@@ -167,8 +176,20 @@ class FilterFixture extends PHorizontalFixture {
   headerCell(ctx: FacetHeaderContext): HTMLElement | null {
     const input = document.createElement("input");
     input.type = "text";
+    input.tabIndex = -1;
     input.placeholder = "Filter...";
-    input.style.cssText = "width:48px;height:100%;border:none;outline:none;font-size:11px;padding:2px 4px;box-sizing:border-box;background:transparent;";
+    input.setAttribute("aria-label", "Filter row headers");
+    input.style.cssText = "width:48px;height:100%;border:none;outline-offset:-2px;font-size:11px;padding:2px 4px;box-sizing:border-box;background:transparent;";
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      ctx.cell.focus();
+    });
+    ctx.on("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      input.focus();
+    });
     return input;
   }
 
@@ -182,7 +203,7 @@ class FilterFixture extends PHorizontalFixture {
       const colIndex = viewModel.x0 + i;
       const key = `filter-col-${colIndex}`;
       const gridCol = leftFixtureCount + numRowFacetLevels + i + 1;
-      const [cell, contentDirty] = this.placeCellInDom({
+      const [cell, contentDirty, on] = this.placeCellInDom({
         key,
         role: "gridcell",
         gridCol,
@@ -195,8 +216,20 @@ class FilterFixture extends PHorizontalFixture {
       if (contentDirty) {
         const input = document.createElement("input");
         input.type = "text";
+        input.tabIndex = -1;
         input.placeholder = "Filter...";
-        input.style.cssText = "width:100%;height:100%;border:none;outline:none;font-size:11px;padding:2px 4px;box-sizing:border-box;background:transparent;";
+        input.setAttribute("aria-label", `Filter column ${colIndex + 1}`);
+        input.style.cssText = "width:100%;height:100%;border:none;outline-offset:-2px;font-size:11px;padding:2px 4px;box-sizing:border-box;background:transparent;";
+        input.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          cell.focus();
+        });
+        on("keydown", (event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          input.focus();
+        });
         cell.replaceChildren(input);
         cell.style.borderRight = "1px solid var(--vertical-border-color)";
       }
@@ -753,7 +786,7 @@ const GridPlayground: React.FC = () => {
     // Create or update grid
     if (!gridRef.current) {
       const layoutType = layoutMode === "grouped" ? "flat" : "pivot";
-      gridRef.current = new Grid({ fixtures: { top: [FilterFixture], left: [LineNumberFixture/*CheckboxFixture, LineNumberFixture*/], bottom: [AggregationFixture, BottomDetailFixture], right: [CheckboxFixture] } }, gridConRef.current, layoutType);
+      gridRef.current = new Grid({ applyDomOrderOfCells: false, fixtures: { top: [FilterFixture], left: [LineNumberFixture/*CheckboxFixture, LineNumberFixture*/], bottom: [AggregationFixture, BottomDetailFixture], right: [CheckboxFixture] } }, gridConRef.current, layoutType);
       gridLayoutModeRef.current = layoutMode;
       for (const e of ['renderComplete', 'highlightAdded', 'highlightRemoved']) {
         gridRef.current.on(e as any, (payload) => {

@@ -38,7 +38,7 @@ Besides the drag on the resize handle, a column's width can be set from the keyb
 
 The grid sets these attributes and updates them on every render. Do not set or remove them yourself:
 
-- on the grid container: `role`, `aria-rowcount`, `aria-colcount`, `aria-readonly`, `aria-label`, `aria-labelledby`
+- on the grid container: `role`, `aria-rowcount`, `aria-colcount`, `aria-readonly`, `aria-label`, `aria-labelledby`, `aria-busy`
 - on rows: `role`, `aria-rowindex`, `aria-level`, `aria-expanded`
 - on cells: `role`, `aria-colindex`, `aria-colspan`, `aria-rowspan`, `aria-hidden`, `tabindex`
 
@@ -65,6 +65,7 @@ Set `aria-selected="true"` on selected cells (or every cell of a selected row) a
 - Content that is not text, such as a chart or a status icon, needs a text alternative: an `aria-label` on its element, or text that is hidden visually but read by screen readers.
 - Decorative content that adds nothing to the value, such as a divider or a background shape, gets `aria-hidden="true"`.
 - A control inside a cell, such as a button or a chevron, must be a real control (`<button>`) with a name, and must expose its state, e.g. `aria-pressed`. Give it `tabindex="-1"` so that Tab does not stop at it, and make it work from the keyboard with `on` (see [Keys](#keys)).
+- A control inside a cell that is clicked, such as a chevron, needs a target of at least 24 by 24 pixels (WCAG 2.5.8). Padding on the `<button>` counts toward that, so the icon can stay smaller. A smaller target passes only when no other target is within 24 pixels of it.
 - Do not give a child element its own `z-index` above the cell content: it can cover the focus ring.
 
 ### Keys

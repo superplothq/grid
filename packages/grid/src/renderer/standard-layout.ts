@@ -1419,7 +1419,7 @@ export default class StandardLayout extends StandardLayoutBase {
 
     this.cellLayoutManager.cellManager.beginFrame();
     this.#gridRowManager.beginFrame();
-    this.#applyGridAria(sliceData);
+    this.#applyGridAria(viewModel, sliceData);
     this.#beginCellLayout(viewModel, sliceData);
     this.#cellsToMeasure = [];
     for (let i = 0; i < numLeftVFixedTrack; i++) {
@@ -1841,11 +1841,16 @@ export default class StandardLayout extends StandardLayoutBase {
     }
   }
 
-  #applyGridAria(sliceData: BaseSliceResult): void {
+  #applyGridAria(viewModel: ViewModel, sliceData: BaseSliceResult): void {
     const { rows, cols } = this.#ariaSize();
+    const data = this.data!;
+    // Rows in view that the viewmodel does not hold, i.e. a page not fetched yet with pagination. The same check
+    // raises `viewDataEmpty` with `out-of-range`.
+    const hasMissingRows = viewModel.logicalStartRow < data.offsetTop || viewModel.logicalEndRow > data.offsetTop + data.numRows;
     setAttr(this.#con, "role", this.getGridRole(sliceData));
     setAttr(this.#con, "aria-rowcount", String(rows));
     setAttr(this.#con, "aria-colcount", String(cols));
+    setAttr(this.#con, "aria-busy", hasMissingRows ? "true" : null);
   }
 
   protected getGridRole(_sliceData: BaseSliceResult): "grid" | "treegrid" {
@@ -1891,24 +1896,44 @@ export default class StandardLayout extends StandardLayoutBase {
   }
 
   #mountRows(): number {
+    const keepDomOrder = this.config.applyDomOrderOfCells;
     let nodesAppended = 0;
     const newRows: HTMLElement[] = [];
+    const rows: HTMLElement[] = [];
     for (let r = 0; r < this.#numGridRowCons; r++) {
       const rowConfig = this.#gridRowConfig[r];
       const [row, isNewRow] = this.#gridRowManager.acquire(rowConfig.key, rowConfig);
       if (isNewRow) newRows.push(row);
+      rows.push(row);
 
       const cellRowStart = rowConfig.extendTo === "start" ? String(r + 1) : "1";
-      for (const cell of this.#cellLayout[r]) {
+      const cells = this.#cellLayout[r];
+      let hasNewCell = false;
+      for (const cell of cells) {
         if (cell.style.gridRowStart !== cellRowStart) cell.style.gridRowStart = cellRowStart;
         if (cell.parentElement !== row) {
-          row.appendChild(cell);
+          if (!keepDomOrder) row.appendChild(cell);
+          hasNewCell = true;
           nodesAppended++;
         }
       }
+      if (keepDomOrder && hasNewCell) {
+        cells.sort((a, b) => parseInt(a.style.gridColumnStart, 10) - parseInt(b.style.gridColumnStart, 10));
+        this.#insertInOrder(row, cells);
+      }
     }
-    this.#con.append(...newRows);
+    if (!keepDomOrder) this.#con.append(...newRows);
+    else if (newRows.length > 0) this.#insertInOrder(this.#con, rows);
     return nodesAppended + newRows.length;
+  }
+
+  #insertInOrder(parent: HTMLElement, nodes: HTMLElement[]): void {
+    let next: HTMLElement | null = null;
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const node = nodes[i];
+      if (node.parentElement !== parent) parent.insertBefore(node, next);
+      next = node;
+    }
   }
 
   #createFixtureSpacerCell(opts: {

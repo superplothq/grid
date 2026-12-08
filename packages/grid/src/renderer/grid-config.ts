@@ -61,6 +61,8 @@ export interface GridConfig {
   ariaLabelledBy?: string;
   /** When `true`, the grid draws a ring, colored by the theme's `--focus-ring-color`, around the cell that has keyboard focus. Turn it off only to draw your own indicator, e.g. with a `.cell:focus-visible` rule. Default: `true`. */
   showFocusRing: boolean;
+  /** When `true`, the grid keeps its cells in the DOM in the order they appear on screen, row by row and left to right. Screen readers read cells, and find the row and column headers of a cell, in DOM order. Without it, cells that scroll into view are added at the end, so a scrolled grid can be read in the wrong order. Default: `false`. */
+  applyDomOrderOfCells: boolean;
 }
 
 export const defaultConfig: GridConfig = {
@@ -76,6 +78,7 @@ export const defaultConfig: GridConfig = {
   hoverEffect: "row",
   hoverStyleRenderer: defaultHoverStyleRenderer,
   showFocusRing: true,
+  applyDomOrderOfCells: false,
   fixtures: {
     top: [],
     left: [],
