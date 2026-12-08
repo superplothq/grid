@@ -4,11 +4,33 @@ title: Accessibility
 
 ## Overview
 
-The grid renders its cells as an ARIA grid, so assistive technology such as a screen reader can read it as a table. The grid sets the structure: roles, row and column positions, spans and tree state. Code that adds features or draws cell content is responsible for the semantics of what it adds.
+The grid renders its cells as an ARIA grid, so assistive technology such as a screen reader can read it as a table. Out of the box, the grid meets most of the WCAG 2.2 level AA criteria that apply to a data grid. A page that uses the grid can meet all of them when its grid config, and any extensions and custom renderers it adds, follow the guidelines on this page.
 
-## What the grid provides
+## What the grid provides out of the box
 
-Tree rows do not carry `aria-posinset` or `aria-setsize`. With pagination the grid holds only part of the rows, so it cannot count a row's siblings, and wrong values would be worse than none. A screen reader still gets the row's level, its expanded state and its position in the whole grid (`aria-rowindex`).
+The grid meets these WCAG 2.2 criteria without any config:
+
+- 1.3.1 Info and Relationships: grid, row and cell roles, row and column positions, header cells, spans and tree state. See [ARIA attributes](#aria-attributes).
+- 2.1.1 Keyboard: every cell that holds content can be reached from the keyboard. See [Keyboard](#keyboard).
+- 2.1.2 No Keyboard Trap: Tab moves focus out of the grid.
+- 2.4.3 Focus Order: the grid is one tab stop, and focus returns to the cell that last had it.
+- 2.4.7 Focus Visible and 1.4.11 Non-text Contrast: a focus ring with a contrast of at least 3:1 against the cell backgrounds of the built-in themes. See [Focus indicator](#focus-indicator).
+- 2.4.11 Focus Not Obscured (Minimum): a focused cell scrolls clear of the sticky headers and sticky columns.
+- 2.5.7 Dragging Movements: a column's width can be set without dragging. See [Column width without dragging](#column-width-without-dragging).
+- 2.5.8 Target Size (Minimum): the resize handle's hit area is 24 pixels wide.
+- 4.1.2 Name, Role, Value: roles and state on the grid, its rows and its cells, and a name for the grid.
+
+### ARIA attributes
+
+The grid sets these attributes and updates them on every render:
+
+- on the grid container: `role` (`grid`, or `treegrid` when rows can be expanded), `aria-rowcount`, `aria-colcount`, `aria-readonly`, `aria-label` or `aria-labelledby`, and `aria-busy` while data loads or while rows in view are not fetched yet
+- on rows: `role="row"`, `aria-rowindex`, and on tree rows `aria-level` and `aria-expanded`
+- on cells: `role` (`gridcell`, `columnheader` or `rowheader`), `aria-colindex`, `aria-colspan`, `aria-rowspan`, `aria-hidden`, `tabindex`
+
+Row and column positions count from the whole grid, not from the cells that are drawn, so a screen reader reports a cell's real position while the grid draws only the rows in view.
+
+Name the grid with `GridConfig.ariaLabel`, or with `GridConfig.ariaLabelledBy` when the page shows a title for it. Screen readers announce the name when focus enters the grid.
 
 ### Keyboard
 
@@ -18,11 +40,15 @@ The grid is one tab stop. Tab moves focus into the grid, to the cell that last h
 - Home / End: the first or last cell of the row.
 - Ctrl+Home / Ctrl+End (Cmd on macOS): the first or last cell of the grid.
 - PageUp / PageDown: one page of rows.
-- Alt+Left / Alt+Right on a column header: makes the column narrower or wider by 10 pixels.
+- Alt+Left / Alt+Right on a column header: makes the column narrower or wider by `GridConfig.keyboardResizeStep` pixels (10 by default). Applies only when `enableResizeUI` is `true`.
 
 Every cell that holds content takes focus: data cells, row and column headers, corner headers and fixture cells. A move to a cell that is out of view scrolls just enough to show it in full, below the sticky headers and beside the sticky columns. With pagination, rows that are not loaded are requested as on any scroll, and focus moves to the cell once it is drawn. When the focused cell scrolls out of view with the mouse wheel or scrollbar, focus moves to the grid container, and the next navigation key continues from that cell. When the cell scrolls back into view, focus returns to it.
 
 The grid gives no meaning to Enter, Space or any other key. Renderers and fixtures handle them with `on`, for example Enter on a group row to expand it. See [Keys](#keys).
+
+### ARIA attributes not supported yet
+
+Tree rows do not carry `aria-posinset` or `aria-setsize`. A screen reader still gets the row's level, its expanded state and its position in the whole grid (`aria-rowindex`).
 
 ### Focus indicator
 
@@ -32,15 +58,46 @@ The cell with keyboard focus gets a 2 pixel ring inside its edges, colored by th
 
 Besides the drag on the resize handle, a column's width can be set from the keyboard (Alt+Left / Alt+Right on its header) and from code with `grid.setColumnWidth(col, width)` and `grid.autofitColumn(col)`. WCAG asks for a way to resize with single pointer clicks, without dragging: build it with these methods, e.g. a header menu with "Fit width" and "Set width". The resize handle's hit area is 24 pixels wide.
 
+## What config adds
+
+### DOM order
+
+WCAG 2.2 criterion 1.3.2 (Meaningful Sequence) requires that assistive technology reads content in the order it is shown. CSS places every cell at its position on screen, but by default the grid adds cells that scroll into view at the end of their row, and new rows at the end of the grid. A screen reader reads cells, and finds the row and column headers of a cell, in DOM order, so a grid that has been scrolled can be read in the wrong order.
+
+Set `GridConfig.applyDomOrderOfCells: true` to keep the cells in the DOM in the order they appear on screen, row by row and left to right.
+
+### Color contrast
+
+WCAG 2.2 criteria 1.4.3 (Contrast (Minimum)) and 1.4.11 (Non-text Contrast) set these minimum contrast ratios:
+
+- 4.5:1 for text against its background. The grid's text is smaller than the size WCAG counts as large text, so the lower ratio for large text does not apply.
+- 3:1 for the focus ring against every background next to it.
+
+The built-in light and dark themes meet both. When you change theme colors, keep these ratios for each pair:
+
+- `valueTextColor` against `valueBackgroundColor` and `rowFacetBackgroundColor`
+- `columnFacetTextColor` against `columnFacetBackgroundColor`
+- `facetHeaderFontColor` against `facetHeaderBackgroundColor`
+- `errOverlayTextColor` against `errOverlayBackgroundColor`
+- `focusRingColor` against every background color above
+
+The hover effect tints cell backgrounds by `hoverColorMixPercentage`. Text must keep 4.5:1 against the tinted background as well.
+
+## What the grid does not do
+
+### Place every cell in the DOM
+
+The grid draws only the rows and columns in view. It has no option to turn this off and place every cell in the DOM: a grid with many rows would become too slow to use. WCAG does not require every cell to be in the DOM, but it changes what assistive technology and the browser can reach:
+
+- A screen reader's own reading commands, such as reading the whole page or its table navigation keys, read only the cells that are drawn. The grid's keys reach every cell, because they scroll to the cell and draw it. See [Keyboard](#keyboard).
+- The browser's find in page (Ctrl+F, or Cmd+F on macOS) finds text only in the cells that are drawn. To let users search all the data, add a search or filter to the page.
+- `aria-rowcount`, `aria-colcount` and the positions on each row and cell still describe the whole grid, so a screen reader reports the real size of the grid and the real position of each cell.
+
 ## What extensions and custom renderers must do
 
 ### Leave the grid's attributes alone
 
-The grid sets these attributes and updates them on every render. Do not set or remove them yourself:
-
-- on the grid container: `role`, `aria-rowcount`, `aria-colcount`, `aria-readonly`, `aria-label`, `aria-labelledby`, `aria-busy`
-- on rows: `role`, `aria-rowindex`, `aria-level`, `aria-expanded`
-- on cells: `role`, `aria-colindex`, `aria-colspan`, `aria-rowspan`, `aria-hidden`, `tabindex`
+The grid sets the attributes listed in [ARIA attributes](#aria-attributes) and updates them when required. Do not set or remove them yourself.
 
 ### Set your own attributes on every render, and remove them when they no longer apply
 
